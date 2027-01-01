@@ -425,14 +425,18 @@ fun Text(
     modifier: Modifier = Modifier,
     style: TextStyle = MaterialTheme.typography.bodyLarge,
     color: Color = Color.Unspecified,
-    textAlign: TextAlign? = null
+    textAlign: TextAlign? = null,
+    maxLines: Int = Int.MAX_VALUE,
+    softWrap: Boolean = true
 ) {
     MaterialText(
         text = translateUiText(text, LocalMarathiUi.current),
         modifier = modifier,
         style = style,
         color = color,
-        textAlign = textAlign
+        textAlign = textAlign,
+        maxLines = maxLines,
+        softWrap = softWrap
     )
 }
 private val LocalMarathiUi = androidx.compose.runtime.staticCompositionLocalOf { false }
@@ -1315,7 +1319,7 @@ fun MasterDataDialog(
                         scopeGrain = grainValue.trim()
                         grainValue = ""
                         value = ""
-                    }, modifier = Modifier.fillMaxWidth()) { Text("Add brand", maxLines = 1) }
+                    }) { Text("Add brand", maxLines = 1) }
                     Text("Brands registered for $selectedMill / ${if (scopeGrain.isBlank()) "selected grain" else scopeGrain}", style = MaterialTheme.typography.titleSmall)
                 } else if (category == "Grain") {
                     SuggestionField("Mill", selectedMill, mills, onRemove = {}) { selectedMill = it }
@@ -1323,7 +1327,7 @@ fun MasterDataDialog(
                     Button(enabled = selectedMill.isNotBlank() && value.isNotBlank(), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), onClick = {
                         onAdd("Grain", selectedMill, value.trim())
                         value = ""
-                    }, modifier = Modifier.fillMaxWidth()) { Text("Add grain", maxLines = 1) }
+                    }) { Text("Add grain", maxLines = 1) }
                     Text("Grains registered for $selectedMill", style = MaterialTheme.typography.titleSmall)
                 } else {
                     OutlinedTextField(value, { value = it }, label = { Text("New ${category.lowercase()} name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
@@ -1444,7 +1448,7 @@ fun OrderDetailDialog(order: OrderEntity, dao: BrokerDao, onDismiss: () -> Unit,
                         dao.insertPayment(PaymentEntity(orderId=order.id,partyType="CUSTOMER_RECEIPT",partyName=order.customer,amount=amount.toDouble(),paymentDate=date,method=method,note=note,lastUpdated=today()))
                         amount=""; note=""
                     }
-                }, modifier=Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Record payment", maxLines = 1) }
+                }) { Text("Record payment", maxLines = 1) }
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 Text("Payment history", style = MaterialTheme.typography.titleSmall)
                 payments.filter { it.partyType == "CUSTOMER_RECEIPT" }.forEach { p -> Text("${p.paymentDate} • Payment • ${money(p.amount)} • ${p.method}") }
