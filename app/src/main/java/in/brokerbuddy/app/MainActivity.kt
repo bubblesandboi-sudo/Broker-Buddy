@@ -337,7 +337,7 @@ private val marathiUiText = mapOf(
     "Confirm" to "पुष्टी करा", "Save" to "जतन करा", "Search customer, grain or mill" to "ग्राहक, धान्य किंवा मिल शोधा",
     "Manage customers, grains, mills & brands" to "ग्राहक, धान्य, मिल आणि ब्रँड व्यवस्थापित करा",
     "Manage master data" to "मास्टर डेटा व्यवस्थापन", "New order" to "नवीन ऑर्डर", "Edit order" to "ऑर्डर संपादित करा",
-    "Delete order" to "ऑर्डर हटवा", "Save order" to "ऑर्डर जतन करा", "Save changes" to "बदल जतन करा",
+    "Delete" to "हटवा", "Save order" to "ऑर्डर जतन करा", "Save changes" to "बदल जतन करा",
     "Grain and brand lines" to "धान्य आणि ब्रँड तपशील", "Add another grain / brand" to "आणखी धान्य / ब्रँड जोडा",
     "Brand name" to "ब्रँडचे नाव", "Grain name" to "धान्याचे नाव", "Add brand for mill and grain" to "मिल आणि धान्यासाठी ब्रँड जोडा",
     "Add grain for mill" to "मिलसाठी धान्य जोडा", "Add order for this mill" to "या मिलसाठी ऑर्डर जोडा",
@@ -700,12 +700,47 @@ fun BrokerApp(dao: BrokerDao, db: BrokerDb) {
             if (tab == 1 || tab == 3) FloatingActionButton(onClick = { selectedMillForEntry = ""; showAdd = true }) { Icon(Icons.Default.Add, "Add order") }
         },
         bottomBar = {
-            NavigationBar {
-                NavigationBarItem(selected = tab == 0, onClick = { tab = 0 }, icon = { Icon(Icons.Default.Dashboard, null) }, label = { Text("Overview") })
-                NavigationBarItem(selected = tab == 1, onClick = { tab = 1 }, icon = { Icon(Icons.Default.ReceiptLong, null) }, label = { Text("Orders") })
-                NavigationBarItem(selected = tab == 2, onClick = { tab = 2 }, icon = { Icon(Icons.Default.AccountBalanceWallet, null) }, label = { Text("Payments") })
-                NavigationBarItem(selected = tab == 3, onClick = { tab = 3 }, icon = { Icon(Icons.Default.Factory, null) }, label = { Text("Mills") })
-                NavigationBarItem(selected = tab == 4, onClick = { tab = 4 }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text("More") })
+            NavigationBar(tonalElevation = 3.dp) {
+                NavigationBarItem(
+                    selected = tab == 0,
+                    onClick = { tab = 0 },
+                    modifier = Modifier.weight(1f),
+                    alwaysShowLabel = true,
+                    icon = { Box(Modifier.size(24.dp), contentAlignment = androidx.compose.ui.Alignment.Center) { Icon(Icons.Default.Dashboard, contentDescription = null, modifier = Modifier.size(22.dp)) } },
+                    label = { Text("Overview", style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false) }
+                )
+                NavigationBarItem(
+                    selected = tab == 1,
+                    onClick = { tab = 1 },
+                    modifier = Modifier.weight(1f),
+                    alwaysShowLabel = true,
+                    icon = { Box(Modifier.size(24.dp), contentAlignment = androidx.compose.ui.Alignment.Center) { Icon(Icons.Default.ReceiptLong, contentDescription = null, modifier = Modifier.size(22.dp)) } },
+                    label = { Text("Orders", style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false) }
+                )
+                NavigationBarItem(
+                    selected = tab == 2,
+                    onClick = { tab = 2 },
+                    modifier = Modifier.weight(1f),
+                    alwaysShowLabel = true,
+                    icon = { Box(Modifier.size(24.dp), contentAlignment = androidx.compose.ui.Alignment.Center) { Icon(Icons.Default.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(22.dp)) } },
+                    label = { Text("Payments", style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false) }
+                )
+                NavigationBarItem(
+                    selected = tab == 3,
+                    onClick = { tab = 3 },
+                    modifier = Modifier.weight(1f),
+                    alwaysShowLabel = true,
+                    icon = { Box(Modifier.size(24.dp), contentAlignment = androidx.compose.ui.Alignment.Center) { Icon(Icons.Default.Factory, contentDescription = null, modifier = Modifier.size(22.dp)) } },
+                    label = { Text("Mills", style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false) }
+                )
+                NavigationBarItem(
+                    selected = tab == 4,
+                    onClick = { tab = 4 },
+                    modifier = Modifier.weight(1f),
+                    alwaysShowLabel = true,
+                    icon = { Box(Modifier.size(24.dp), contentAlignment = androidx.compose.ui.Alignment.Center) { Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(22.dp)) } },
+                    label = { Text("More", style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false) }
+                )
             }
         }
     ) { pad ->
@@ -1181,10 +1216,10 @@ fun AddOrderDialog(customers: List<String>, mills: List<String>, grainsByMill: M
                     }
                     if (index < lines.lastIndex) HorizontalDivider()
                 }
-                OutlinedButton(onClick = { lines.add(BrandOrderLine()) }, modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = { lines.add(BrandOrderLine()) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                     Icon(Icons.Default.Add, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
-                    Text("Add another grain / brand")
+                    Text("Add item", maxLines = 1)
                 }
                 Field("Notes", notes) { notes = it }
                 if (validationMessage.isNotBlank()) {
@@ -1275,25 +1310,25 @@ fun MasterDataDialog(
                     SuggestionField("Mill", selectedMill, mills, onRemove = {}) { selectedMill = it; scopeGrain = ""; grainValue = "" }
                     SuggestionField("Grain for this mill", grainValue, millGrains, onRemove = {}) { grainValue = it }
                     OutlinedTextField(value, { value = it }, label = { Text("Brand name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                    Button(enabled = selectedMill.isNotBlank() && grainValue.isNotBlank() && value.isNotBlank(), onClick = {
+                    Button(enabled = selectedMill.isNotBlank() && grainValue.isNotBlank() && value.isNotBlank(), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), onClick = {
                         onAdd("Brand", "$selectedMill|${grainValue.trim()}", value.trim())
                         scopeGrain = grainValue.trim()
                         grainValue = ""
                         value = ""
-                    }, modifier = Modifier.fillMaxWidth()) { Text("Add brand for mill and grain") }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Add brand", maxLines = 1) }
                     Text("Brands registered for $selectedMill / ${if (scopeGrain.isBlank()) "selected grain" else scopeGrain}", style = MaterialTheme.typography.titleSmall)
                 } else if (category == "Grain") {
                     SuggestionField("Mill", selectedMill, mills, onRemove = {}) { selectedMill = it }
                     OutlinedTextField(value, { value = it }, label = { Text("Grain name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                    Button(enabled = selectedMill.isNotBlank() && value.isNotBlank(), onClick = {
+                    Button(enabled = selectedMill.isNotBlank() && value.isNotBlank(), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), onClick = {
                         onAdd("Grain", selectedMill, value.trim())
                         value = ""
-                    }, modifier = Modifier.fillMaxWidth()) { Text("Add grain for mill") }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Add grain", maxLines = 1) }
                     Text("Grains registered for $selectedMill", style = MaterialTheme.typography.titleSmall)
                 } else {
                     OutlinedTextField(value, { value = it }, label = { Text("New ${category.lowercase()} name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                    Button(enabled = value.isNotBlank(), onClick = { onAdd(storageCategory, "", value); value = "" }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Add ${category.lowercase()}")
+                    Button(enabled = value.isNotBlank(), onClick = { onAdd(storageCategory, "", value); value = "" }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        Text("Add", maxLines = 1)
                     }
                     Text("Saved ${category.lowercase()} names", style = MaterialTheme.typography.titleSmall)
                 }
@@ -1387,8 +1422,8 @@ fun OrderDetailDialog(order: OrderEntity, dao: BrokerDao, onDismiss: () -> Unit,
                 Text("Customer balance: ${money((order.amount-received).coerceAtLeast(0.0))}")
                 Text("Last order update: ${order.lastUpdated}")
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { onEdit(order) }, modifier = Modifier.weight(1f)) { Text("Edit order") }
-                    OutlinedButton(onClick = { confirmDelete = true }, modifier = Modifier.weight(1f), colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete order") }
+                    OutlinedButton(onClick = { onEdit(order) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Edit", maxLines = 1) }
+                    OutlinedButton(onClick = { confirmDelete = true }, modifier = Modifier.weight(1f).heightIn(min = 48.dp), colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete", maxLines = 1) }
                 }
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 Text("Delivery status", style = MaterialTheme.typography.titleSmall)
@@ -1397,19 +1432,19 @@ fun OrderDetailDialog(order: OrderEntity, dao: BrokerDao, onDismiss: () -> Unit,
                         FilterChip(selected=delivery==s, onClick={ delivery=s }, label={Text(s)}, modifier=Modifier.padding(end=3.dp))
                     }
                 }
-                Button(onClick={ scope.launch { dao.updateOrder(order.copy(deliveryStatus=delivery,lastUpdated=today())); onDismiss() } }, modifier=Modifier.fillMaxWidth()) { Text("Save delivery status") }
+                Button(onClick={ scope.launch { dao.updateOrder(order.copy(deliveryStatus=delivery,lastUpdated=today())); onDismiss() } }, modifier=Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Save status", maxLines = 1) }
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 Text("Add payment entry", style = MaterialTheme.typography.titleSmall)
                 Field("Amount (₹)", amount) { amount=it }
                 DateField("Payment date", date) { date=it }
                 Field("Method (Cash / UPI / Bank)", method) { method=it }
                 Field("Reference / note", note) { note=it }
-                Button(enabled=(amount.toDoubleOrNull() ?: 0.0)>0, onClick={
+                Button(enabled=(amount.toDoubleOrNull() ?: 0.0)>0, modifier=Modifier.fillMaxWidth().heightIn(min = 48.dp), onClick={
                     scope.launch {
                         dao.insertPayment(PaymentEntity(orderId=order.id,partyType="CUSTOMER_RECEIPT",partyName=order.customer,amount=amount.toDouble(),paymentDate=date,method=method,note=note,lastUpdated=today()))
                         amount=""; note=""
                     }
-                }, modifier=Modifier.fillMaxWidth()) { Text("Record payment") }
+                }, modifier=Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Record payment", maxLines = 1) }
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 Text("Payment history", style = MaterialTheme.typography.titleSmall)
                 payments.filter { it.partyType == "CUSTOMER_RECEIPT" }.forEach { p -> Text("${p.paymentDate} • Payment • ${money(p.amount)} • ${p.method}") }
@@ -1422,7 +1457,7 @@ fun OrderDetailDialog(order: OrderEntity, dao: BrokerDao, onDismiss: () -> Unit,
             onDismissRequest = { confirmDelete = false },
             title = { Text("Delete order #${order.id}?") },
             text = { Text("This permanently deletes the order and all payment entries linked to it. This cannot be undone.") },
-            confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete(order) }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete permanently") } },
+            confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete(order) }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
         )
     }
@@ -1473,7 +1508,7 @@ fun MillScreen(orders: List<OrderEntity>, dao: BrokerDao, rangeStart: String?, r
                         Text("${summary.orderCount} total orders • ${summary.pendingOrders.size} pending")
                         Text("Pending tonnage: " + "%.3f".format(Locale.US, summary.pendingKg / 1000.0) + " MT")
                         Text("Brands: " + summary.brands.joinToString().ifBlank { "No brands recorded" }, style = MaterialTheme.typography.bodySmall)
-                        TextButton(onClick = { onAddForMill(summary.name) }) { Text("Add order for this mill") }
+                        TextButton(onClick = { onAddForMill(summary.name) }) { Text("Add order") }
                     } }
                 }
                 if (millSummaries.isEmpty()) item { Text("No mills recorded yet. Add an order and enter its mill name.") }
