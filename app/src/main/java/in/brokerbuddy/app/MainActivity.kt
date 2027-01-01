@@ -1431,9 +1431,18 @@ fun OrderDetailDialog(order: OrderEntity, dao: BrokerDao, onDismiss: () -> Unit,
                 }
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 Text("Delivery status", style = MaterialTheme.typography.titleSmall)
-                Row {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                ) {
                     listOf("Pending", "Dispatched", "Delivered").forEach { s ->
-                        FilterChip(selected=delivery==s, onClick={ delivery=s }, label={Text(s)}, modifier=Modifier.padding(end=3.dp))
+                        FilterChip(
+                            selected = delivery == s,
+                            onClick = { delivery = s },
+                            label = { Text(s, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false) },
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
                 Button(onClick={ scope.launch { dao.updateOrder(order.copy(deliveryStatus=delivery,lastUpdated=today())); onDismiss() } }, modifier=Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Save status", maxLines = 1) }
