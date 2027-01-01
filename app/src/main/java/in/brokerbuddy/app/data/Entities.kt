@@ -1,4 +1,4 @@
-package in.brokerbuddy.app.data
+package `in`.brokerbuddy.app.data
 
 import androidx.room.Entity
 import androidx.room.Index
