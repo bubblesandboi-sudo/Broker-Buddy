@@ -1,4 +1,4 @@
-package in.brokerbuddy.app
+package `in`.brokerbuddy.app
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -15,9 +15,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.room.Room
-import in.brokerbuddy.app.data.BrokerDatabase
-import in.brokerbuddy.app.data.RoomBrokerRepository
-import in.brokerbuddy.app.domain.BrokerRepository
+import `in`.brokerbuddy.app.data.BrokerDatabase
+import `in`.brokerbuddy.app.data.RoomBrokerRepository
+import `in`.brokerbuddy.app.domain.BrokerRepository
 import java.text.NumberFormat
 import java.util.Locale
 
