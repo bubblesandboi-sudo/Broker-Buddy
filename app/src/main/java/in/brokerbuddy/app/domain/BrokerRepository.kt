@@ -1,6 +1,6 @@
-package in.brokerbuddy.app.domain
+package `in`.brokerbuddy.app.domain
 
-import in.brokerbuddy.app.data.*
+import `in`.brokerbuddy.app.data.*
 import kotlinx.coroutines.flow.Flow
 
 /** UI depends on this contract, never directly on Room. A PC-backed implementation can replace it later. */
