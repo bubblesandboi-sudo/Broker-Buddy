@@ -874,7 +874,7 @@ fun BrokerApp(dao: BrokerDao, db: BrokerDb, businessDao: BusinessDao) {
                         )
                         2 -> PaymentsScreen(periodOrders, periodPayments)
                         3 -> MillScreen(periodOrders, dao, rangeStart, rangeEnd, onAddForMill = { mill -> selectedMillForEntry = mill; showAdd = true })
-                        4 -> when { showBusinessInsights -> BusinessInsightsScreen(orders, allPayments) { showBusinessInsights = false }; showBusinessControl -> BusinessControlScreen(businessDao, orders, allPayments) { showBusinessControl = false }; else -> MoreScreen(
+                        4 -> when { showBusinessInsights -> BusinessInsightsScreen(orders, allPayments) { showBusinessInsights = false }; showBusinessControl -> BusinessControlScreen(businessDao, dao, orders, allPayments) { showBusinessControl = false }; else -> MoreScreen(
                             marathi = marathi,
                             darkMode = darkMode,
                             onLanguageChange = { enabled ->
