@@ -1,6 +1,7 @@
 package `in`.brokerbuddy.app
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -471,7 +472,7 @@ private fun BrokerageEditor(orders: List<OrderEntity>, records: List<BrokerageRe
         OutlinedTextField(order?.let { "#" + it.id + " • " + it.customer + " • " + it.bags + " bags" } ?: "Select order", {}, readOnly = true, label = { Text("Order") }, modifier = Modifier.menuAnchor().fillMaxWidth())
         ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) { orders.forEach { item -> DropdownMenuItem(text = { Text("#" + item.id + " • " + item.customer) }, onClick = { orderId = item.id; expanded = false }) } }
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         listOf("PER_BAG" to "Per bag", "PER_QUINTAL" to "Per quintal", "PER_TONNE" to "Per tonne", "PERCENTAGE" to "%", "MANUAL" to "Manual").forEach { pair ->
             FilterChip(selected = basis == pair.first, onClick = { basis = pair.first }, label = { Text(pair.second) })
         }
