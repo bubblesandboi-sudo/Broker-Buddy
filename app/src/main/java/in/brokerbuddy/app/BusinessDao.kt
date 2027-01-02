@@ -25,6 +25,9 @@ interface BusinessDao {
     fun observePurchaseInvoices(): Flow<List<PurchaseInvoiceEntity>>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun savePurchaseInvoice(row: PurchaseInvoiceEntity)
 
+    @Query("SELECT * FROM brokerage_records ORDER BY earnedDate DESC, createdAt DESC") fun observeBrokerageRecords(): Flow<List<BrokerageRecordEntity>>
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveBrokerageRecord(row: BrokerageRecordEntity)
+
     @Query("SELECT * FROM business_expenses ORDER BY expenseDate DESC, createdAt DESC")
     fun observeExpenses(): Flow<List<BusinessExpenseEntity>>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveExpense(row: BusinessExpenseEntity)
