@@ -325,7 +325,7 @@ private fun LedgerEditor(parties: List<BusinessPartyEntity>, entries: List<Busin
     HorizontalDivider(Modifier.padding(vertical = 8.dp))
     Text("Allocate a receipt across orders", style = MaterialTheme.typography.titleMedium)
     ExposedDropdownMenuBox(expanded = receiptMenu, onExpandedChange = { receiptMenu = it }) {
-        OutlinedTextField(receipt?.let { "#" + it.id + " • " + it.partyName + " • " + money(it.amount) } ?: "Select receipt", {}, readOnly = true, label = { Text("Receipt") }, modifier = Modifier.menuAnchor().fillMaxWidth())
+        OutlinedTextField(receipt?.let { "#" + it.id + " • " + it.partyName + " • " + paiseToRupees((it.amount * 100).toLong()) } ?: "Select receipt", {}, readOnly = true, label = { Text("Receipt") }, modifier = Modifier.menuAnchor().fillMaxWidth())
         ExposedDropdownMenu(expanded = receiptMenu, onDismissRequest = { receiptMenu = false }) { payments.filter { it.partyType == "CUSTOMER_RECEIPT" }.forEach { item -> DropdownMenuItem(text = { Text("#" + item.id + " • " + item.partyName) }, onClick = { receiptId = item.id; receiptMenu = false }) } }
     }
     ExposedDropdownMenuBox(expanded = orderMenu, onExpandedChange = { orderMenu = it }) {
