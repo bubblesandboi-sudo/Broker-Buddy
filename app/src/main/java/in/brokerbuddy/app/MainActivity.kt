@@ -937,44 +937,42 @@ fun BrokerApp(dao: BrokerDao, db: BrokerDb) {
     orderWhatsAppPrompt?.let { prompt ->
         val order = prompt.order
         val orderLines = order.brandLines.joinToString("\n") { line ->
-            "• ${line.grain} / ${line.brand}: ${line.bags} bags × ${line.bagKg} kg @ ₹${"%.2f".format(Locale.US, line.ratePerKg)}/kg"
+            "${line.grain.ifBlank { order.grain }} - ${line.brand}: ${line.bags} bags × ${line.bagKg.toInt()} kg @ ₹${"%.2f".format(Locale.US, line.ratePerKg)}/kg"
         }
-        val customerMessage = buildString {
-            appendLine("ORDER DETAILS")
-            appendLine("Order No: #${order.id}")
-            appendLine("Date: ${order.orderDate}")
+        val message = buildString {
+            appendLine("Order #${order.id} • ${order.orderDate}")
             appendLine("Customer: ${order.customer}")
             appendLine("Mill: ${order.millName.ifBlank { order.brandMill }}")
             appendLine(orderLines)
-            appendLine("Total quantity: ${"%.2f".format(Locale.US, order.totalKg)} kg")
-            appendLine("Total amount: ₹${"%.2f".format(Locale.US, order.amount)}")
-            if (order.notes.isNotBlank()) appendLine("Notes: ${order.notes}")
-            appendLine("Please confirm the order details.")
-        }
-        val millMessage = buildString {
-            appendLine("NEW MILL ORDER")
-            appendLine("Order No: #${order.id}")
-            appendLine("Date: ${order.orderDate}")
-            appendLine("Customer: ${order.customer}")
-            appendLine(orderLines)
-            appendLine("Total quantity: ${"%.2f".format(Locale.US, order.totalKg)} kg")
-            if (order.notes.isNotBlank()) appendLine("Notes: ${order.notes}")
-            appendLine("Please confirm availability and dispatch details.")
+            append("Total: ${"%.2f".format(Locale.US, order.totalKg)} kg")
+            if (order.amount > 0) append(" • ₹${"%.2f".format(Locale.US, order.amount)}")
+            if (order.notes.isNotBlank()) appendLine("\nNote: ${order.notes}")
         }
         AlertDialog(
             onDismissRequest = { orderWhatsAppPrompt = null },
-            title = { Text("Order saved • WhatsApp") },
+            title = { Text("Order saved") },
             text = {
                 Column {
-                    Text("The order is saved. Choose which prefilled message to open in WhatsApp.")
-                    if (prompt.customerPhone.isBlank()) Text("Customer phone number is missing.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                    if (prompt.millPhone.isBlank()) Text("Mill phone number is missing.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    Text("Send this order to the customer and mill together. Select both chats in WhatsApp before sending.")
+                    if (prompt.customerPhone.isBlank() || prompt.millPhone.isBlank()) {
+                        Text(
+                            "A saved phone number is missing. You can still choose both recipients in WhatsApp.",
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                 }
             },
             confirmButton = {
                 Column(horizontalAlignment = androidx.compose.ui.Alignment.End) {
-                    TextButton(enabled = prompt.customerPhone.isNotBlank(), onClick = { openWhatsApp(context, prompt.customerPhone, customerMessage) }) { Text("WhatsApp customer") }
-                    TextButton(enabled = prompt.millPhone.isNotBlank(), onClick = { openWhatsApp(context, prompt.millPhone, millMessage) }) { Text("WhatsApp mill") }
+                    TextButton(onClick = {
+                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, message)
+                        }
+                        context.startActivity(Intent.createChooser(shareIntent, "Send order to customer and mill"))
+                        orderWhatsAppPrompt = null
+                    }) { Text("Send to both on WhatsApp") }
                     TextButton(onClick = { orderWhatsAppPrompt = null }) { Text("Done") }
                 }
             }
