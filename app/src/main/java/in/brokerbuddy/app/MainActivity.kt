@@ -1364,7 +1364,7 @@ private fun RatesDialog(
                 }
                 if (hiddenMills.isNotEmpty()) {
                     ExposedDropdownMenuBox(expanded = restoreMenuExpanded, onExpandedChange = { restoreMenuExpanded = it }) {
-                        TextButton(onClick = { restoreMenuExpanded = it }) { Text("Restore removed mill") }
+                        TextButton(onClick = { restoreMenuExpanded = true }) { Text("Restore removed mill") }
                         ExposedDropdownMenu(expanded = restoreMenuExpanded, onDismissRequest = { restoreMenuExpanded = false }) {
                             hiddenMills.forEach { mill -> DropdownMenuItem(text = { Text(mill) }, onClick = { onRestoreMill(mill); restoreMenuExpanded = false }) }
                         }
