@@ -56,6 +56,7 @@ interface BusinessDao {
     @Query("SELECT * FROM audit_events ORDER BY occurredAt DESC LIMIT 500")
     fun observeAuditEvents(): Flow<List<AuditEventEntity>>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveAuditEvent(row: AuditEventEntity)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveSyncEvent(row: SyncOutboxEntity)
 
     @Query("SELECT * FROM whatsapp_outbox ORDER BY createdAt DESC")
     fun observeWhatsAppOutbox(): Flow<List<WhatsAppOutboxEntity>>
