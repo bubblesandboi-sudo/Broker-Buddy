@@ -39,6 +39,7 @@ fun BusinessControlScreen(
     val scope = rememberCoroutineScope()
     val parties by businessDao.observeParties().collectAsState(initial = emptyList())
     val purchases by businessDao.observePurchaseInvoices().collectAsState(initial = emptyList())
+    val brokerageRecords by businessDao.observeBrokerageRecords().collectAsState(initial = emptyList())
     val expenses by businessDao.observeExpenses().collectAsState(initial = emptyList())
     val vehicles by businessDao.observeVehicles().collectAsState(initial = emptyList())
     val quotes by businessDao.observeMillQuotes().collectAsState(initial = emptyList())
@@ -69,7 +70,7 @@ fun BusinessControlScreen(
             TextButton(onClick = onBack) { Text("Back") }
         }
         ScrollableTabRow(selectedTabIndex = tab, edgePadding = 0.dp) {
-            listOf("Overview", "Parties", "Purchases", "Expenses", "Fleet", "Dispatch", "Rates", "Ledgers", "Delivery", "WhatsApp", "Audit").forEachIndexed { index, label ->
+            listOf("Overview", "Parties", "Purchases", "Expenses", "Fleet", "Dispatch", "Rates", "Brokerage", "Ledgers", "Delivery", "WhatsApp", "Audit").forEachIndexed { index, label ->
                 Tab(selected = tab == index, onClick = { tab = index }, text = { Text(label) })
             }
         }
@@ -126,10 +127,11 @@ fun BusinessControlScreen(
                     auditAndQueue("mill_rate", row.id, "UPSERT", JSONObject().put("id",row.id).put("millName",row.millName).put("grain",row.grain).put("brand",row.brand).put("ratePaisePerKg",row.ratePaisePerKg).put("quotedOn",row.quotedOn).put("validUntil",row.validUntil).put("stockAvailable",row.stockAvailable).put("minimumBags",row.minimumBags).put("note",row.note))
                     message = "Mill quote saved"
                 })
-                7 -> LedgerEditor(parties, ledgerEntries, receiptAllocations, payments, orders, businessDao)
-                8 -> DeliveryEditor(orders, orderDao, businessDao, onSaved = { message = it })
-                9 -> WhatsAppQueueEditor(whatsappMessages, businessDao, onSaved = { message = it })
-                10 -> {
+                7 -> BrokerageEditor(orders, brokerageRecords, businessDao, onSaved = { message = it })
+                8 -> LedgerEditor(parties, ledgerEntries, receiptAllocations, payments, orders, businessDao)
+                9 -> DeliveryEditor(orders, orderDao, businessDao, onSaved = { message = it })
+                10 -> WhatsAppQueueEditor(whatsappMessages, businessDao, onSaved = { message = it })
+                11 -> {
                     Text("Change history", style = MaterialTheme.typography.titleLarge)
                     audit.forEach { row ->
                         ListItem(
@@ -399,4 +401,56 @@ private fun WhatsAppQueueEditor(messages: List<WhatsAppOutboxEntity>, dao: Busin
         }
     }, modifier = Modifier.fillMaxWidth(), enabled = phone.isNotBlank() && template.isNotBlank() && optedIn) { Text("Queue WhatsApp template") }
     messages.take(30).forEach { ListItem(headlineContent = { Text(it.templateName + " • " + it.recipientPhone) }, supportingContent = { Text(it.status + " • " + it.languageCode + " • " + it.lastError) }) }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BrokerageEditor(orders: List<OrderEntity>, records: List<BrokerageRecordEntity>, dao: BusinessDao, onSaved: (String) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var orderId by remember { mutableStateOf<Long?>(null) }; var expanded by remember { mutableStateOf(false) }
+    var basis by remember { mutableStateOf("PER_BAG") }; var rate by remember { mutableStateOf("") }; var status by remember { mutableStateOf("ESTIMATED") }; var note by remember { mutableStateOf("") }
+    val order = orders.firstOrNull { it.id == orderId }
+    val ratePaise = rupeesToPaise(rate) ?: 0L
+    val totalKg = order?.totalKg ?: 0.0
+    val salePaise = ((order?.amount ?: 0.0) * 100).toLong()
+    val amountPaise = when (basis) {
+        "PER_BAG" -> ratePaise * (order?.bags ?: 0)
+        "PER_QUINTAL" -> (ratePaise * totalKg / 100.0).toLong()
+        "PER_TONNE" -> (ratePaise * totalKg / 1000.0).toLong()
+        "PERCENTAGE" -> (salePaise * ((rate.toDoubleOrNull() ?: 0.0) / 100.0)).toLong()
+        else -> ratePaise
+    }
+    Text("Brokerage tracking", style = MaterialTheme.typography.titleMedium)
+    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
+        OutlinedTextField(order?.let { "#" + it.id + " • " + it.customer + " • " + it.bags + " bags" } ?: "Select order", {}, readOnly = true, label = { Text("Order") }, modifier = Modifier.menuAnchor().fillMaxWidth())
+        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) { orders.forEach { item -> DropdownMenuItem(text = { Text("#" + item.id + " • " + item.customer) }, onClick = { orderId = item.id; expanded = false }) } }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf("PER_BAG" to "Per bag", "PER_QUINTAL" to "Per quintal", "PER_TONNE" to "Per tonne", "PERCENTAGE" to "%", "MANUAL" to "Manual").forEach { pair ->
+            FilterChip(selected = basis == pair.first, onClick = { basis = pair.first }, label = { Text(pair.second) })
+        }
+    }
+    OutlinedTextField(rate, { rate = it }, label = { Text(if (basis == "PERCENTAGE") "Brokerage percentage" else if (basis == "MANUAL") "Manual brokerage amount (₹)" else "Brokerage rate (₹)") }, modifier = Modifier.fillMaxWidth())
+    Text("Calculated brokerage: " + paiseToRupees(amountPaise), style = MaterialTheme.typography.titleLarge)
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf("ESTIMATED", "INVOICED", "RECEIVED").forEach { value -> FilterChip(selected = status == value, onClick = { status = value }, label = { Text(value) }) }
+    }
+    OutlinedTextField(note, { note = it }, label = { Text("Note") }, modifier = Modifier.fillMaxWidth())
+    Button(onClick = {
+        if (order != null && rate.isNotBlank() && amountPaise >= 0) scope.launch {
+            val storedRate = if (basis == "PERCENTAGE") ((rate.toDoubleOrNull() ?: 0.0) * 100).toLong() else ratePaise
+            val row = BrokerageRecordEntity(UUID.randomUUID().toString(),order.id,basis,storedRate,amountPaise,status,todayBusiness(),note,System.currentTimeMillis())
+            dao.saveBrokerageRecord(row)
+            val payload = JSONObject().put("id",row.id).put("orderId",row.orderId).put("basis",row.basis).put("rate",row.rate).put("amountPaise",row.amountPaise).put("status",row.status).put("earnedDate",row.earnedDate).put("note",row.note).put("createdAt",row.createdAt)
+            dao.queueSyncEvent("brokerage",row.id,"UPSERT",payload.toString())
+            dao.saveAuditEvent(AuditEventEntity(UUID.randomUUID().toString(),"brokerage",row.id,"UPSERT","Owner",System.currentTimeMillis(),afterJson=payload.toString()))
+            onSaved("Brokerage recorded for order #" + order.id)
+            rate = ""; note = ""
+        }
+    }, modifier = Modifier.fillMaxWidth(), enabled = order != null && rate.isNotBlank()) { Text("Save brokerage") }
+    Text("Recorded brokerage", style = MaterialTheme.typography.titleMedium)
+    records.take(40).forEach { row ->
+        val customer = orders.firstOrNull { it.id == row.orderId }?.customer ?: "Order #" + row.orderId
+        ListItem(headlineContent = { Text(customer + " • " + paiseToRupees(row.amountPaise)) }, supportingContent = { Text(row.basis + " • " + row.status + " • " + row.earnedDate) })
+    }
 }
