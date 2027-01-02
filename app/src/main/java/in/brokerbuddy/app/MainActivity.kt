@@ -939,7 +939,7 @@ fun BrokerApp(dao: BrokerDao, db: BrokerDb) {
         val orderLines = order.brandLines.joinToString("\n") { line ->
             "${line.grain.ifBlank { order.grain }} - ${line.brand}: ${line.bags} bags × ${line.bagKg.toInt()} kg @ ₹${"%.2f".format(Locale.US, line.ratePerKg)}/kg"
         }
-        val message = buildString {
+        val customerMessage = buildString {
             appendLine("Order #${order.id} • ${order.orderDate}")
             appendLine("Customer: ${order.customer}")
             appendLine("Mill: ${order.millName.ifBlank { order.brandMill }}")
@@ -948,31 +948,33 @@ fun BrokerApp(dao: BrokerDao, db: BrokerDb) {
             if (order.amount > 0) append(" • ₹${"%.2f".format(Locale.US, order.amount)}")
             if (order.notes.isNotBlank()) appendLine("\nNote: ${order.notes}")
         }
+        val millMessage = buildString {
+            appendLine("New order #${order.id} • ${order.orderDate}")
+            appendLine("Customer: ${order.customer}")
+            appendLine(orderLines)
+            append("Total quantity: ${"%.2f".format(Locale.US, order.totalKg)} kg")
+            if (order.notes.isNotBlank()) appendLine("\nNote: ${order.notes}")
+        }
         AlertDialog(
             onDismissRequest = { orderWhatsAppPrompt = null },
-            title = { Text("Order saved") },
+            title = { Text("Order saved • WhatsApp") },
             text = {
                 Column {
-                    Text("Send this order to the customer and mill together. Select both chats in WhatsApp before sending.")
-                    if (prompt.customerPhone.isBlank() || prompt.millPhone.isBlank()) {
-                        Text(
-                            "A saved phone number is missing. You can still choose both recipients in WhatsApp.",
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
+                    Text("Choose who to send the order to.")
+                    if (prompt.customerPhone.isBlank()) Text("Customer phone number is missing.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    if (prompt.millPhone.isBlank()) Text("Mill phone number is missing.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
             },
             confirmButton = {
                 Column(horizontalAlignment = androidx.compose.ui.Alignment.End) {
-                    TextButton(onClick = {
-                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, message)
-                        }
-                        context.startActivity(Intent.createChooser(shareIntent, "Send order to customer and mill"))
-                        orderWhatsAppPrompt = null
-                    }) { Text("Send to both on WhatsApp") }
+                    TextButton(
+                        enabled = prompt.customerPhone.isNotBlank(),
+                        onClick = { openWhatsApp(context, prompt.customerPhone, customerMessage) }
+                    ) { Text("WhatsApp customer") }
+                    TextButton(
+                        enabled = prompt.millPhone.isNotBlank(),
+                        onClick = { openWhatsApp(context, prompt.millPhone, millMessage) }
+                    ) { Text("WhatsApp mill") }
                     TextButton(onClick = { orderWhatsAppPrompt = null }) { Text("Done") }
                 }
             }
