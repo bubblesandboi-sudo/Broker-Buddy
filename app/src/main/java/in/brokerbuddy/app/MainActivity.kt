@@ -537,6 +537,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         BrokerSyncScheduler.schedule(this)
+        BrokerSyncScheduler.runNow(this)
         val db = BrokerDb.get(this)
         val dao = db.dao()
         setContent { BrokerApp(dao, db, db.businessDao()) }
