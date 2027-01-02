@@ -139,6 +139,28 @@ class BrokerSyncWorker(context: Context, params: WorkerParameters) : CoroutineWo
                 if (rejected.length() > 0) business.saveSyncState(SyncStateEntity("rejected", rejected.toString()))
             }
 
+            for (message in business.pendingWhatsAppMessages()) {
+                if (!message.optInRecorded) {
+                    business.updateWhatsAppMessageStatus(message.id, "BLOCKED", "", "Customer opt-in is not recorded", System.currentTimeMillis())
+                    continue
+                }
+                val parameterArray = JSONArray(message.parametersJson)
+                val parameters = JSONArray()
+                for (i in 0 until parameterArray.length()) parameters.put(JSONObject().put("type", "text").put("text", parameterArray.optString(i)))
+                val body = JSONObject().put("recipient", message.recipientPhone).put("template_name", message.templateName)
+                    .put("language_code", message.languageCode).put("parameters", parameters)
+                    .put("message_id", message.id).toString().toRequestBody(jsonType)
+                val send = Request.Builder().url("$baseUrl/v1/whatsapp/send").header("Authorization", "Bearer $token").post(body).build()
+                val sent = client.newCall(send).execute().use { response ->
+                    val raw = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        business.updateWhatsAppMessageStatus(message.id, "FAILED", "", raw.ifBlank { "Meta send failed: " + response.code }, System.currentTimeMillis())
+                        null
+                    } else JSONObject(raw)
+                }
+                if (sent != null) business.updateWhatsAppMessageStatus(message.id, "SENT", sent.optString("provider_message_id"), "", System.currentTimeMillis())
+            }
+
             val cursor = business.getSyncState("pull_cursor")?.value?.toLongOrNull() ?: 0L
             val pull = Request.Builder().url("$baseUrl/v1/sync/pull?cursor=$cursor&limit=200").header("Authorization", "Bearer $token").get().build()
             val pullText = client.newCall(pull).execute().use { response ->
@@ -240,7 +262,31 @@ class BrokerSyncWorker(context: Context, params: WorkerParameters) : CoroutineWo
                 quotedOn = payload.optString("quotedOn"), validUntil = payload.optString("validUntil"),
                 stockAvailable = if (payload.isNull("stockAvailable")) null else payload.optBoolean("stockAvailable"),
                 minimumBags = payload.optInt("minimumBags").takeIf { it > 0 }, note = payload.optString("note")
+            )),
+            "ledger" -> business.saveLedgerEntry(BusinessLedgerEntryEntity(
+                id=payload.optString("id"), partyId=payload.optString("partyId"), partyName=payload.optString("partyName"),
+                partyKind=payload.optString("partyKind"), entryDate=payload.optString("entryDate"), direction=payload.optString("direction"),
+                amountPaise=payload.optLong("amountPaise"), category=payload.optString("category"), orderId=payload.optLong("orderId").takeIf { it > 0 },
+                reference=payload.optString("reference"), note=payload.optString("note"), createdAt=payload.optLong("createdAt")
             ))
+            "receipt_allocation" -> business.saveReceiptAllocations(listOf(ReceiptAllocationEntity(
+                id=payload.optString("id"), paymentId=payload.optLong("paymentId"), orderId=payload.optLong("orderId"),
+                amountPaise=payload.optLong("amountPaise"), createdAt=payload.optLong("createdAt")
+            )))
+            "delivery" -> business.saveDeliveryConfirmation(DeliveryConfirmationEntity(
+                id=payload.optString("id"), orderId=payload.optLong("orderId"), receivedBy=payload.optString("receivedBy"),
+                deliveredDate=payload.optString("deliveredDate"), bagsReceived=payload.optInt("bagsReceived"),
+                bagsShort=payload.optInt("bagsShort"), bagsDamaged=payload.optInt("bagsDamaged"), note=payload.optString("note"),
+                createdAt=payload.optLong("createdAt")
+            ))
+            "whatsapp_message" -> business.saveWhatsAppMessage(WhatsAppOutboxEntity(
+                id=payload.optString("id"), recipientPhone=payload.optString("recipientPhone"), templateName=payload.optString("templateName"),
+                languageCode=payload.optString("languageCode"), parametersJson=payload.optString("parametersJson","[]"),
+                optInRecorded=payload.optBoolean("optInRecorded"), status=payload.optString("status","QUEUED"),
+                providerMessageId=payload.optString("providerMessageId"), lastError=payload.optString("lastError"),
+                createdAt=payload.optLong("createdAt"), updatedAt=payload.optLong("updatedAt")
+            ))
+            "whatsapp_status" -> business.updateWhatsAppStatusByProviderId(payload.optString("provider_message_id"),payload.optString("status"),payload.optString("error"),System.currentTimeMillis())
         }
     }
 }
