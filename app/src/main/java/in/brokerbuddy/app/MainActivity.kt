@@ -614,6 +614,7 @@ fun BrokerApp(dao: BrokerDao, db: BrokerDb) {
         hiddenSuggestions.removeAll { it in keys }
         suggestionPrefs.edit().putStringSet("hidden", hiddenSuggestions.toSet()).apply()
     }
+    var orderWhatsAppPrompt by remember { mutableStateOf<OrderWhatsAppPrompt?>(null) }
     var showAdd by remember { mutableStateOf(false) }
     var showMasterData by remember { mutableStateOf(false) }
     var selectedMillForEntry by remember { mutableStateOf("") }
