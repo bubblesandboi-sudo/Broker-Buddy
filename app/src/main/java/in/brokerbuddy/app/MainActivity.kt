@@ -865,7 +865,9 @@ fun BrokerApp(dao: BrokerDao, db: BrokerDb) {
     )
     if (showMasterData) {
         MasterDataDialog(
-            entries = masterEntries.toList(),
+            entries = (masterEntries.toList() +
+                orders.map { "Customer||${it.customer}" } +
+                knownMills.map { "Mill||${it}" }).distinct(),
             mills = knownMills,
             brandsByMillGrain = availableBrandsByMillGrain,
             grainsByMill = grainsByMill,
