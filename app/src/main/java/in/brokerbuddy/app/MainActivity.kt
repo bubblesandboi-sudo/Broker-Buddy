@@ -130,13 +130,13 @@ interface BrokerDao {
     fun observePayments(orderId: Long): kotlinx.coroutines.flow.Flow<List<PaymentEntity>>
     @Query("SELECT * FROM payments ORDER BY paymentDate DESC, id DESC")
     fun observeAllPayments(): kotlinx.coroutines.flow.Flow<List<PaymentEntity>>
-    @Insert suspend fun insertPaymentRaw(payment: PaymentEntity)
+    @Insert suspend fun insertPaymentRaw(payment: PaymentEntity): Long
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertPaymentRemote(payment: PaymentEntity)
     @Query("DELETE FROM payments WHERE id = :id") suspend fun deletePaymentRemote(id: Long)
     @Transaction
     suspend fun insertPayment(payment: PaymentEntity) {
-        insertPaymentRaw(payment)
-        queueSyncEvent("payment", payment.id.toString(), "UPSERT", JSONObject().put("id",payment.id).put("orderId",payment.orderId).put("partyType",payment.partyType).put("partyName",payment.partyName).put("amount",payment.amount).put("paymentDate",payment.paymentDate).put("method",payment.method).put("note",payment.note).put("proofUri",payment.proofUri).put("lastUpdated",payment.lastUpdated).toString())
+        val id = insertPaymentRaw(payment)
+        queueSyncEvent("payment", id.toString(), "UPSERT", JSONObject().put("id",id).put("orderId",payment.orderId).put("partyType",payment.partyType).put("partyName",payment.partyName).put("amount",payment.amount).put("paymentDate",payment.paymentDate).put("method",payment.method).put("note",payment.note).put("proofUri",payment.proofUri).put("lastUpdated",payment.lastUpdated).toString())
     }
 
     @Query("SELECT * FROM truck_dispatches ORDER BY dispatchDate DESC, id DESC")
