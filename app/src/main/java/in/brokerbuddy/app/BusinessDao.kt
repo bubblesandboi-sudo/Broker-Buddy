@@ -43,6 +43,7 @@ interface BusinessDao {
     fun observeDeliveryConfirmations(): Flow<List<DeliveryConfirmationEntity>>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveDeliveryConfirmation(row: DeliveryConfirmationEntity)
 
+    @Query("SELECT * FROM receipt_allocations ORDER BY createdAt DESC") fun observeReceiptAllocations(): Flow<List<ReceiptAllocationEntity>>
     @Query("SELECT * FROM receipt_allocations WHERE paymentId = :paymentId")
     suspend fun allocationsForReceipt(paymentId: Long): List<ReceiptAllocationEntity>
     @Query("SELECT COALESCE(SUM(amountPaise), 0) FROM receipt_allocations WHERE orderId = :orderId")
