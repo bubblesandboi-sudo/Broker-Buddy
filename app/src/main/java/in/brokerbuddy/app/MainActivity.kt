@@ -552,7 +552,6 @@ fun BrokerApp(dao: BrokerDao, db: BrokerDb, businessDao: BusinessDao) {
     val orders by dao.observeOrders().collectAsState(initial = emptyList())
     val allPayments by dao.observeAllPayments().collectAsState(initial = emptyList())
     var tab by remember { mutableStateOf(0) }
-    var showBusinessInsights by rememberSaveable { mutableStateOf(false) }
     var showBusinessControl by rememberSaveable { mutableStateOf(false) }
     val tabStateHolder = rememberSaveableStateHolder()
     var periodPreset by remember { mutableStateOf("All time") }
@@ -942,7 +941,7 @@ fun BrokerApp(dao: BrokerDao, db: BrokerDb, businessDao: BusinessDao) {
                         )
                         2 -> PaymentsScreen(periodOrders, periodPayments)
                         3 -> MillScreen(periodOrders, dao, rangeStart, rangeEnd, onAddForMill = { mill -> selectedMillForEntry = mill; showAdd = true })
-                        4 -> when { showBusinessInsights -> BusinessInsightsScreen(orders, allPayments) { showBusinessInsights = false }; showBusinessControl -> BusinessControlScreen(businessDao, dao, orders, allPayments) { showBusinessControl = false }; else -> MoreScreen(
+                        4 -> when { showBusinessControl -> BusinessControlScreen(businessDao, dao, orders, allPayments) { showBusinessControl = false }; else -> MoreScreen(
                             marathi = marathi,
                             darkMode = darkMode,
                             onLanguageChange = { enabled ->
@@ -968,7 +967,6 @@ fun BrokerApp(dao: BrokerDao, db: BrokerDb, businessDao: BusinessDao) {
                             onSaveWhatsappConfig = {
                                 settingsPrefs.edit().putString("whatsapp_backend_url", whatsappBackendUrl.trim()).putString("whatsapp_phone_number_id", whatsappPhoneNumberId.trim()).putString("whatsapp_business_id", whatsappBusinessId.trim()).apply()
                             },
-                            onOpenBusinessInsights = { showBusinessInsights = true },
                             onOpenBusinessControl = { showBusinessControl = true },
                             syncServerUrl = syncServerUrl,
                             onSyncServerUrlChange = { syncServerUrl = it },
@@ -2352,8 +2350,7 @@ fun MoreScreen(
                 Button(onClick = onSaveWhatsappConfig, modifier = Modifier.fillMaxWidth()) { Text("Save WhatsApp configuration") }
             }
         }
-        OutlinedButton(onClick = onOpenBusinessInsights, modifier = Modifier.fillMaxWidth()) { Text("Open business intelligence") }
-        OutlinedButton(onClick = onOpenBusinessControl, modifier = Modifier.fillMaxWidth()) { Text("Accounts, purchases & expenses") }
+        OutlinedButton(onClick = onOpenBusinessControl, modifier = Modifier.fillMaxWidth()) { Text("WhatsApp message queue") }
         ElevatedCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Central PC synchronisation", style = MaterialTheme.typography.titleMedium)
