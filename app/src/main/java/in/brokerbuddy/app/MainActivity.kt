@@ -209,10 +209,8 @@ private fun periodBounds(preset: String, customStart: String, customEnd: String)
     when (preset) {
         "This month" -> {
             cal.set(Calendar.DAY_OF_MONTH, 1)
-            cal.add(Calendar.DAY_OF_MONTH, -1)
-            val lastDay = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time)
-            cal.set(Calendar.DAY_OF_MONTH, 1)
-            return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time) to lastDay
+            val firstDay = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time)
+            return firstDay to end
         }
         "Last 6 months" -> cal.add(Calendar.MONTH, -6)
         "Last year" -> cal.add(Calendar.YEAR, -1)
@@ -1316,9 +1314,10 @@ private fun RatesDialog(
     onRestoreMill: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var selectedMill by remember(mills) { mutableStateOf(mills.firstOrNull().orEmpty()) }
+    var selectedMill by remember(mills) { mutableStateOf(mills.firstOrNull { it !in hiddenMills }.orEmpty()) }
     var millMenuExpanded by remember { mutableStateOf(false) }
     var restoreMenuExpanded by remember { mutableStateOf(false) }
+    var editRates by remember { mutableStateOf(false) }
     var confirmDeleteMill by remember { mutableStateOf(false) }
     val todayDate = today()
     val baselineDate = remember(todayDate) {
@@ -1328,74 +1327,77 @@ private fun RatesDialog(
         SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time)
     }
     val grainNames = grainsByMill[selectedMill].orEmpty()
-    val brandRows = remember(selectedMill, grainNames, brandsByMillGrain) {
-        grainNames.flatMap { grain -> brandsByMillGrain[selectedMill]?.get(grain).orEmpty().map { brand -> Triple(grain, brand, "$selectedMill|$grain|$brand") } }
+    val brandRows = grainNames.flatMap { grain ->
+        brandsByMillGrain[selectedMill]?.get(grain).orEmpty().map { brand -> Triple(grain, brand, "$selectedMill|$grain|$brand") }
     }
+    val visibleMills = mills.filter { it !in hiddenMills }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Today's rates") },
+        title = {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text("Today's rates", modifier = Modifier.weight(1f))
+                Box {
+                    var menuExpanded by remember { mutableStateOf(false) }
+                    IconButton(onClick = { menuExpanded = true }) { Icon(Icons.Default.MoreVert, contentDescription = "Rate options") }
+                    DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                        DropdownMenuItem(text = { Text("Enter / edit today's rates") }, onClick = { editRates = true; menuExpanded = false })
+                        DropdownMenuItem(text = { Text("Remove selected mill") }, enabled = selectedMill.isNotBlank(), onClick = { confirmDeleteMill = true; menuExpanded = false })
+                    }
+                }
+            }
+        },
         text = {
             Column(Modifier.fillMaxWidth().heightIn(max = 560.dp).verticalScroll(rememberScrollState())) {
-                Text("Enter the current rate per kg for each mill, grain and brand. Previous entries are retained for the 2-week comparison.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(10.dp))
-                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Box(Modifier.weight(1f)) {
-                        ExposedDropdownMenuBox(expanded = millMenuExpanded, onExpandedChange = { millMenuExpanded = it }) {
-                            OutlinedTextField(value = selectedMill, onValueChange = {}, readOnly = true, label = { Text("Mill") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = millMenuExpanded) }, modifier = Modifier.menuAnchor().fillMaxWidth())
-                            ExposedDropdownMenu(expanded = millMenuExpanded, onDismissRequest = { millMenuExpanded = false }) {
-                                mills.forEach { mill -> DropdownMenuItem(text = { Text(mill) }, onClick = { selectedMill = mill; millMenuExpanded = false }) }
-                            }
-                        }
-                    }
-                    IconButton(onClick = { confirmDeleteMill = true }, enabled = selectedMill.isNotBlank()) {
-                        Icon(Icons.Default.Delete, contentDescription = "Remove mill from rates", tint = MaterialTheme.colorScheme.error)
+                Text("Current rates at a glance • ₹ per kg • $todayDate", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(8.dp))
+                ExposedDropdownMenuBox(expanded = millMenuExpanded, onExpandedChange = { millMenuExpanded = it }) {
+                    OutlinedTextField(value = selectedMill, onValueChange = {}, readOnly = true, label = { Text("Mill") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = millMenuExpanded) }, modifier = Modifier.menuAnchor().fillMaxWidth())
+                    ExposedDropdownMenu(expanded = millMenuExpanded, onDismissRequest = { millMenuExpanded = false }) {
+                        visibleMills.forEach { mill -> DropdownMenuItem(text = { Text(mill) }, onClick = { selectedMill = mill; millMenuExpanded = false }) }
                     }
                 }
                 if (hiddenMills.isNotEmpty()) {
                     ExposedDropdownMenuBox(expanded = restoreMenuExpanded, onExpandedChange = { restoreMenuExpanded = it }) {
-                        TextButton(onClick = { restoreMenuExpanded = true }) { Text("Restore removed mill") }
+                        TextButton(onClick = { restoreMenuExpanded = it }) { Text("Restore removed mill") }
                         ExposedDropdownMenu(expanded = restoreMenuExpanded, onDismissRequest = { restoreMenuExpanded = false }) {
-                            hiddenMills.forEach { mill ->
-                                DropdownMenuItem(text = { Text(mill) }, onClick = {
-                                    onRestoreMill(mill)
-                                    selectedMill = mill
-                                    restoreMenuExpanded = false
-                                })
-                            }
+                            hiddenMills.forEach { mill -> DropdownMenuItem(text = { Text(mill) }, onClick = { onRestoreMill(mill); restoreMenuExpanded = false }) }
                         }
                     }
                 }
-                Text("Rate date: $todayDate", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
-                if (selectedMill.isBlank() || brandRows.isEmpty()) {
-                    Text(if (selectedMill.isBlank()) "No mills are registered yet. Add a mill and its grains and brands first." else "No grains or brands are registered for this mill yet.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 12.dp))
-                }
+                if (brandRows.isEmpty()) Text("No brands found for this mill. Add mill, grain and brand details in management.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 12.dp))
                 brandRows.forEach { (grain, brand, key) ->
                     val matching = history.filter { it.mill == selectedMill && it.grain == grain && it.brand == brand }
                     val latest = matching.filter { it.date <= todayDate }.maxByOrNull { it.date }
                     val baseline = matching.filter { it.date <= baselineDate }.maxByOrNull { it.date }
                     var rateInput by remember(key, latest?.date, latest?.ratePerKg) { mutableStateOf(latest?.ratePerKg?.let { "%.2f".format(Locale.US, it) }.orEmpty()) }
-                    ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Text("$grain • $brand", style = MaterialTheme.typography.titleSmall)
-                            Text(latest?.let { "Current saved rate: ₹%.2f/kg • %s".format(Locale.US, it.ratePerKg, it.date) } ?: "No rate saved yet", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            val trendText = when {
-                                latest == null -> "2-week trend: No current rate"
-                                baseline == null -> "2-week trend: Not enough history yet"
-                                latest.ratePerKg > baseline.ratePerKg -> "↑ Increased by ₹%.2f/kg in 2 weeks".format(Locale.US, latest.ratePerKg - baseline.ratePerKg)
-                                latest.ratePerKg < baseline.ratePerKg -> "↓ Decreased by ₹%.2f/kg in 2 weeks".format(Locale.US, baseline.ratePerKg - latest.ratePerKg)
-                                else -> "→ No change over the 2-week period"
+                    val trend = when {
+                        latest == null -> "No rate saved"
+                        baseline == null -> "No 2-week comparison"
+                        latest.ratePerKg > baseline.ratePerKg -> "↑ ₹%.2f/kg over 2 weeks".format(Locale.US, latest.ratePerKg - baseline.ratePerKg)
+                        latest.ratePerKg < baseline.ratePerKg -> "↓ ₹%.2f/kg over 2 weeks".format(Locale.US, baseline.ratePerKg - latest.ratePerKg)
+                        else -> "→ No change over 2 weeks"
+                    }
+                    ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(brand, style = MaterialTheme.typography.titleSmall)
+                                Text(grain, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(if (latest != null) "₹%.2f/kg".format(Locale.US, latest.ratePerKg) else "—", style = MaterialTheme.typography.titleLarge)
+                                Text(trend, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            Text(trendText, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                OutlinedTextField(value = rateInput, onValueChange = { value -> rateInput = value.filter { it.isDigit() || it == '.' }.take(12) }, label = { Text("New rate (₹/kg)") }, modifier = Modifier.weight(1f), singleLine = true)
-                                Spacer(Modifier.width(8.dp))
-                                Button(enabled = rateInput.toDoubleOrNull()?.let { it >= 0.0 && it.isFinite() } == true, onClick = {
-                                    val amount = rateInput.toDoubleOrNull() ?: return@Button
-                                    onSaveRate(MillRateRecord(selectedMill, grain, brand, amount, todayDate))
-                                }) { Text("Save") }
-                            }
+                            if (latest != null) Text(latest.date, style = MaterialTheme.typography.labelSmall)
                         }
                     }
+                    if (editRates) {
+                        OutlinedTextField(value = rateInput, onValueChange = { value -> rateInput = value.filter { it.isDigit() || it == '.' }.take(12) }, label = { Text("$brand rate (₹/kg)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                        Button(enabled = rateInput.toDoubleOrNull()?.let { it >= 0.0 && it.isFinite() } == true, onClick = {
+                            val amount = rateInput.toDoubleOrNull() ?: return@Button
+                            onSaveRate(MillRateRecord(selectedMill, grain, brand, amount, todayDate))
+                        }, modifier = Modifier.align(androidx.compose.ui.Alignment.End)) { Text("Save rate") }
+                    }
+                }
+                if (editRates) {
+                    TextButton(onClick = { editRates = false }, modifier = Modifier.align(androidx.compose.ui.Alignment.End)) { Text("Finish editing") }
                 }
             }
         },
@@ -1405,15 +1407,8 @@ private fun RatesDialog(
         AlertDialog(
             onDismissRequest = { confirmDeleteMill = false },
             title = { Text("Remove $selectedMill from rates?") },
-            text = { Text("This removes its saved rate history and hides it from this Rates list. The mill's master-data entry and existing orders will not be deleted. You can restore it later from this popup.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    val removed = selectedMill
-                    onHideMill(removed)
-                    selectedMill = mills.firstOrNull { it != removed && it !in hiddenMills }.orEmpty()
-                    confirmDeleteMill = false
-                }) { Text("Remove") }
-            },
+            text = { Text("This removes its saved rate history and hides it from this Rates list. The mill's master-data entry and existing orders will not be deleted. You can restore it later.") },
+            confirmButton = { TextButton(onClick = { val removed = selectedMill; onHideMill(removed); selectedMill = visibleMills.firstOrNull { it != removed }.orEmpty(); confirmDeleteMill = false }) { Text("Remove") } },
             dismissButton = { TextButton(onClick = { confirmDeleteMill = false }) { Text("Cancel") } }
         )
     }
