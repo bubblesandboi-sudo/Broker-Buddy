@@ -63,7 +63,7 @@ data class OrderEconomics(
     val otherCosts: Paise = Paise.ZERO
 ) {
     val grossSpread: Paise get() = customerSale - millPurchase
-    val netContribution: Paise get() = grossSpread - freight - hamali - otherCosts
+    val netContribution: Paise get() = grossSpread + brokerage - freight - hamali - otherCosts
 }
 
 data class DispatchableOrder(val orderId: String, val orderedBags: Int, val bagWeightGrams: Long, val alreadyDispatchedBags: Int, val state: DispatchState) {
