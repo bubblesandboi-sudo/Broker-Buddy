@@ -822,7 +822,7 @@ fun BrokerApp(dao: BrokerDao, db: BrokerDb) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 tabStateHolder.SaveableStateProvider(tab) {
                     when (tab) {
-                        0 -> Dashboard(periodOrders, periodPayments, knownMills.filterNot { it in hiddenRateMills }, grainsByMill, availableBrandsByMillGrain, rateHistory.toList(), hiddenRateMills.toList(),
+                        0 -> Dashboard(context, periodOrders, orders.filter { it.orderDate == today() }, periodPayments, knownMills.filterNot { it in hiddenRateMills }, grainsByMill, availableBrandsByMillGrain, rateHistory.toList(), hiddenRateMills.toList(),
                             onSaveRate = { record ->
                                 rateHistory.removeAll { it.mill == record.mill && it.grain == record.grain && it.brand == record.brand && it.date == record.date }
                                 rateHistory.add(record)
@@ -1149,7 +1149,7 @@ fun DateField(label: String, value: String, onValueChange: (String) -> Unit) {
     }
 }
 @Composable
-fun Dashboard(orders: List<OrderEntity>, payments: List<PaymentEntity>, mills: List<String>, grainsByMill: Map<String, List<String>>, brandsByMillGrain: Map<String, Map<String, List<String>>>, rateHistory: List<MillRateRecord>, hiddenRateMills: List<String>, onSaveRate: (MillRateRecord) -> Unit, onHideRateMill: (String) -> Unit, onRestoreRateMill: (String) -> Unit) {
+fun Dashboard(context: android.content.Context, orders: List<OrderEntity>, todayOrders: List<OrderEntity>, payments: List<PaymentEntity>, mills: List<String>, grainsByMill: Map<String, List<String>>, brandsByMillGrain: Map<String, Map<String, List<String>>>, rateHistory: List<MillRateRecord>, hiddenRateMills: List<String>, onSaveRate: (MillRateRecord) -> Unit, onHideRateMill: (String) -> Unit, onRestoreRateMill: (String) -> Unit) {
     var selectedOverview by remember { mutableStateOf<String?>(null) }
     var showRates by remember { mutableStateOf(false) }
     val pending = remember(orders) { orders.filter { it.deliveryStatus == "Pending" } }
@@ -1169,6 +1169,16 @@ fun Dashboard(orders: List<OrderEntity>, payments: List<PaymentEntity>, mills: L
             Icon(Icons.Default.PriceChange, contentDescription = null)
             Spacer(Modifier.width(8.dp))
             Text("Rates")
+        }
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(
+            onClick = { printTodaysOrders(context, todayOrders) },
+            modifier = Modifier.fillMaxWidth(),
+            enabled = todayOrders.isNotEmpty()
+        ) {
+            Icon(Icons.Default.Print, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text("Print today's orders (${todayOrders.size})")
         }
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1735,6 +1745,48 @@ fun MasterDataDialog(
             }
         )
     }
+}
+
+
+private fun printTodaysOrders(context: android.content.Context, orders: List<OrderEntity>) {
+    if (orders.isEmpty()) return
+    fun esc(value: String) = value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+    val rows = orders.sortedBy { it.id }.joinToString("") { order ->
+        val lines = order.brandLines.joinToString("<br>") { line ->
+            "${esc(line.grain.ifBlank { order.grain })} / ${esc(line.brand)} — ${line.bags} bags × ${line.bagKg.toInt()} kg @ ₹${"%.2f".format(Locale.US, line.ratePerKg)}/kg"
+        }
+        """<tr><td>#${order.id}</td><td>${esc(order.customer)}</td><td>${esc(order.millName.ifBlank { order.brandMill })}</td><td>$lines</td><td>${order.bags}</td><td>${"%.2f".format(Locale.US, order.totalKg)}</td><td>₹${"%.2f".format(Locale.US, order.amount)}</td><td>${esc(order.deliveryStatus)}</td></tr>"""
+    }
+    val html = """
+        <!doctype html><html><head><meta charset="utf-8">
+        <style>
+        body{font-family:Arial,sans-serif;color:#111;padding:20px}
+        h2{margin:0 0 4px} .meta{margin-bottom:16px;color:#444;font-size:12px}
+        table{width:100%;border-collapse:collapse;font-size:11px}
+        th,td{border:1px solid #777;padding:7px;text-align:left;vertical-align:top}
+        th{background:#eee} tfoot td{font-weight:bold}
+        @page{size:auto;margin:12mm}
+        </style></head><body>
+        <h2>Today's Orders</h2><div class="meta">Date: ${esc(today())} &nbsp; | &nbsp; Orders: ${orders.size}</div>
+        <table><thead><tr><th>Order</th><th>Customer</th><th>Mill</th><th>Grain / Brand details</th><th>Bags</th><th>Quantity (kg)</th><th>Amount</th><th>Status</th></tr></thead>
+        <tbody>$rows</tbody><tfoot><tr><td colspan="4">Total</td><td>${orders.sumOf { it.bags }}</td><td>${"%.2f".format(Locale.US, orders.sumOf { it.totalKg })}</td><td>₹${"%.2f".format(Locale.US, orders.sumOf { it.amount })}</td><td></td></tr></tfoot></table>
+        </body></html>
+    """.trimIndent()
+    val webView = android.webkit.WebView(context)
+    webView.webViewClient = object : android.webkit.WebViewClient() {
+        override fun onPageFinished(view: android.webkit.WebView, url: String) {
+            val printManager = context.getSystemService(android.content.Context.PRINT_SERVICE) as android.print.PrintManager
+            printManager.print(
+                "Orders_${today()}",
+                view.createPrintDocumentAdapter("Orders_${today()}"),
+                android.print.PrintAttributes.Builder()
+                    .setMediaSize(android.print.PrintAttributes.MediaSize.ISO_A4)
+                    .setColorMode(android.print.PrintAttributes.COLOR_MODE_MONOCHROME)
+                    .build()
+            )
+        }
+    }
+    webView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
 }
 
 private fun openWhatsApp(context: android.content.Context, rawPhone: String, message: String = "") {
