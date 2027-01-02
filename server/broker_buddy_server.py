@@ -190,6 +190,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(403, {"error": "customer opt-in is required"})
             if not message_id or not recipient.isdigit() or not template or not isinstance(parameters, list):
                 raise ValueError("message_id, international-format recipient, template_name and parameters are required")
+            with connect() as db:
+                previous = db.execute("SELECT provider_message_id,status FROM whatsapp_messages WHERE message_id=?", (message_id,)).fetchone()
+            if previous and previous["provider_message_id"]:
+                return self.send_json(200, {"provider_message_id": previous["provider_message_id"], "status": previous["status"], "duplicate": True})
             components = []
             if parameters:
                 components.append({"type": "body", "parameters": parameters})
