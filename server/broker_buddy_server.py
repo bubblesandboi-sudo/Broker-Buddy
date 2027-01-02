@@ -12,6 +12,9 @@ import json
 import os
 import sqlite3
 import time
+import uuid
+import urllib.request
+import urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -51,6 +54,10 @@ def initialise():
         CREATE TABLE IF NOT EXISTS devices (
           device_id TEXT PRIMARY KEY, last_seen INTEGER NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS whatsapp_messages (
+          message_id TEXT PRIMARY KEY, provider_message_id TEXT UNIQUE,
+          status TEXT NOT NULL, updated_at INTEGER NOT NULL, payload_json TEXT NOT NULL
+        );
         """)
 
 
@@ -66,6 +73,18 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def send_text(self, status, value):
+        body = str(value).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def append_event(self, db, event_id, device, entity_type, entity_id, operation, version, payload):
+        payload_json = json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
+        db.execute("INSERT INTO events(event_id,device_id,entity_type,entity_id,operation,version,payload_json,created_at) VALUES(?,?,?,?,?,?,?,?)", (event_id, device, entity_type, entity_id, operation, version, payload_json, int(time.time())))
+
     def authorised(self):
         supplied = self.headers.get("Authorization", "")
         expected = "Bearer " + TOKEN
@@ -80,6 +99,12 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/health":
             return self.send_json(200, {"ok": True, "service": "Broker Buddy Sync", "time": int(time.time())})
+        if self.path.startswith("/webhook/whatsapp"):
+            from urllib.parse import urlparse, parse_qs
+            q = parse_qs(urlparse(self.path).query)
+            if q.get("hub.mode", [""])[0] == "subscribe" and hmac.compare_digest(q.get("hub.verify_token", [""])[0], os.environ.get("WHATSAPP_VERIFY_TOKEN", "")):
+                return self.send_text(200, q.get("hub.challenge", [""])[0])
+            return self.send_json(403, {"error": "webhook_verification_failed"})
         if not self.authorised():
             return self.send_json(401, {"error": "unauthorised"})
         if self.path.startswith("/v1/sync/pull"):
@@ -95,6 +120,12 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_json(404, {"error": "not_found"})
 
     def do_POST(self):
+        if self.path == "/webhook/whatsapp":
+            return self.handle_whatsapp_webhook()
+        if self.path == "/v1/whatsapp/send":
+            if not self.authorised():
+                return self.send_json(401, {"error": "unauthorised"})
+            return self.handle_whatsapp_send()
         if self.path != "/v1/sync/push":
             return self.send_json(404, {"error": "not_found"})
         if not self.authorised():
@@ -137,6 +168,81 @@ class Handler(BaseHTTPRequestHandler):
                         rejected.append({"id": event.get("id", ""), "error": str(exc)})
                 db.commit()
             return self.send_json(200, {"accepted": accepted, "conflicts": conflicts, "rejected": rejected})
+        except (ValueError, json.JSONDecodeError) as exc:
+            return self.send_json(400, {"error": str(exc)})
+
+    def handle_whatsapp_send(self):
+        access_token = os.environ.get("WHATSAPP_ACCESS_TOKEN", "")
+        phone_id = os.environ.get("WHATSAPP_PHONE_NUMBER_ID", "")
+        api_version = os.environ.get("WHATSAPP_GRAPH_API_VERSION", "v23.0")
+        if not access_token or not phone_id:
+            return self.send_json(503, {"error": "Meta WhatsApp credentials are not configured on the PC server"})
+        try:
+            body = self.read_json()
+            message_id = str(body.get("message_id", "")).strip()
+            recipient = str(body.get("recipient", "")).strip().replace("+", "")
+            template = str(body.get("template_name", "")).strip()
+            language = str(body.get("language_code", "en")).strip()
+            parameters = body.get("parameters", [])
+            if not message_id or not recipient.isdigit() or not template or not isinstance(parameters, list):
+                raise ValueError("message_id, international-format recipient, template_name and parameters are required")
+            components = []
+            if parameters:
+                components.append({"type": "body", "parameters": parameters})
+            graph_payload = {"messaging_product": "whatsapp", "to": recipient, "type": "template",
+                "template": {"name": template, "language": {"code": language}, "components": components}}
+            url = "https://graph.facebook.com/" + api_version + "/" + phone_id + "/messages"
+            request = urllib.request.Request(url, data=json.dumps(graph_payload).encode(), headers={
+                "Authorization": "Bearer " + access_token, "Content-Type": "application/json"}, method="POST")
+            try:
+                with urllib.request.urlopen(request, timeout=20) as response:
+                    result = json.loads(response.read())
+            except urllib.error.HTTPError as exc:
+                details = exc.read().decode(errors="replace")
+                return self.send_json(502, {"error": "Meta API rejected the message", "details": details[:1500]})
+            provider_id = result.get("messages", [{}])[0].get("id", "")
+            if not provider_id:
+                return self.send_json(502, {"error": "Meta response did not contain a message ID"})
+            payload = {"provider_message_id": provider_id, "status": "sent", "error": ""}
+            with connect() as db:
+                db.execute("INSERT OR REPLACE INTO whatsapp_messages(message_id,provider_message_id,status,updated_at,payload_json) VALUES(?,?,?,?,?)",
+                    (message_id, provider_id, "sent", int(time.time()), json.dumps(payload)))
+                self.append_event(db, str(uuid.uuid4()), "pc-server", "whatsapp_status", provider_id, "UPSERT", 1, payload)
+            return self.send_json(200, {"provider_message_id": provider_id, "status": "sent"})
+        except (ValueError, json.JSONDecodeError) as exc:
+            return self.send_json(400, {"error": str(exc)})
+
+    def handle_whatsapp_webhook(self):
+        app_secret = os.environ.get("WHATSAPP_APP_SECRET", "")
+        if not app_secret:
+            return self.send_json(503, {"error": "WHATSAPP_APP_SECRET is not configured"})
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+            if size < 2 or size > MAX_BODY:
+                raise ValueError("Invalid webhook body size")
+            raw = self.rfile.read(size)
+            supplied = self.headers.get("X-Hub-Signature-256", "")
+            expected = "sha256=" + hmac.new(app_secret.encode(), raw, "sha256").hexdigest()
+            if not hmac.compare_digest(supplied, expected):
+                return self.send_json(401, {"error": "invalid_webhook_signature"})
+            body = json.loads(raw)
+            updates = []
+            for entry in body.get("entry", []):
+                for change in entry.get("changes", []):
+                    for status in change.get("value", {}).get("statuses", []):
+                        provider_id = str(status.get("id", ""))
+                        state = str(status.get("status", "unknown"))
+                        errors = status.get("errors", [])
+                        error_text = json.dumps(errors, ensure_ascii=False)[:1000] if errors else ""
+                        if provider_id:
+                            updates.append((provider_id, state, error_text))
+            with connect() as db:
+                for provider_id, state, error_text in updates:
+                    payload = {"provider_message_id": provider_id, "status": state, "error": error_text}
+                    db.execute("UPDATE whatsapp_messages SET status=?,updated_at=?,payload_json=? WHERE provider_message_id=?",
+                        (state, int(time.time()), json.dumps(payload), provider_id))
+                    self.append_event(db, str(uuid.uuid4()), "pc-server", "whatsapp_status", provider_id, "UPSERT", 1, payload)
+            return self.send_json(200, {"ok": True, "statuses_processed": len(updates)})
         except (ValueError, json.JSONDecodeError) as exc:
             return self.send_json(400, {"error": str(exc)})
 
