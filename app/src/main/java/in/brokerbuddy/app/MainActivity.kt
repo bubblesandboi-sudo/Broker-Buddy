@@ -101,29 +101,93 @@ interface BrokerDao {
     fun observeOrders(): kotlinx.coroutines.flow.Flow<List<OrderEntity>>
     @Query("SELECT * FROM orders WHERE id = :id")
     suspend fun getOrder(id: Long): OrderEntity?
-    @Insert suspend fun insertOrder(order: OrderEntity): Long
-    @Update suspend fun updateOrder(order: OrderEntity)
-    @Delete suspend fun deleteOrder(order: OrderEntity)
+
+    @Insert suspend fun insertOrderRaw(order: OrderEntity): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertOrderRemote(order: OrderEntity)
+    @Update suspend fun updateOrderRaw(order: OrderEntity)
+    @Delete suspend fun deleteOrderRaw(order: OrderEntity)
+    @Query("DELETE FROM orders WHERE id = :id") suspend fun deleteOrderRemote(id: Long)
+
+    @Transaction
+    suspend fun insertOrder(order: OrderEntity): Long {
+        val id = insertOrderRaw(order)
+        val row = order.copy(id = id)
+        queueSyncEvent("order", id.toString(), "UPSERT", JSONObject().put("id",id).put("orderDate",row.orderDate).put("customer",row.customer).put("grain",row.grain).put("brandMill",row.brandMill).put("bags",row.bags).put("bagKg",row.bagKg).put("ratePerKg",row.ratePerKg).put("deliveryStatus",row.deliveryStatus).put("notes",row.notes).put("lastUpdated",row.lastUpdated).put("millName",row.millName).put("brandName",row.brandName).put("brandDetails",row.brandDetails).toString())
+        return id
+    }
+    @Transaction
+    suspend fun updateOrder(order: OrderEntity) {
+        updateOrderRaw(order)
+        queueSyncEvent("order", order.id.toString(), "UPSERT", JSONObject().put("id",order.id).put("orderDate",order.orderDate).put("customer",order.customer).put("grain",order.grain).put("brandMill",order.brandMill).put("bags",order.bags).put("bagKg",order.bagKg).put("ratePerKg",order.ratePerKg).put("deliveryStatus",order.deliveryStatus).put("notes",order.notes).put("lastUpdated",order.lastUpdated).put("millName",order.millName).put("brandName",order.brandName).put("brandDetails",order.brandDetails).toString())
+    }
+    @Transaction
+    suspend fun deleteOrder(order: OrderEntity) {
+        deleteOrderRaw(order)
+        queueSyncEvent("order", order.id.toString(), "DELETE", JSONObject().put("id",order.id).toString())
+    }
+
     @Query("SELECT * FROM payments WHERE orderId = :orderId ORDER BY paymentDate DESC, id DESC")
     fun observePayments(orderId: Long): kotlinx.coroutines.flow.Flow<List<PaymentEntity>>
     @Query("SELECT * FROM payments ORDER BY paymentDate DESC, id DESC")
     fun observeAllPayments(): kotlinx.coroutines.flow.Flow<List<PaymentEntity>>
-    @Insert suspend fun insertPayment(payment: PaymentEntity)
+    @Insert suspend fun insertPaymentRaw(payment: PaymentEntity)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertPaymentRemote(payment: PaymentEntity)
+    @Query("DELETE FROM payments WHERE id = :id") suspend fun deletePaymentRemote(id: Long)
+    @Transaction
+    suspend fun insertPayment(payment: PaymentEntity) {
+        insertPaymentRaw(payment)
+        queueSyncEvent("payment", payment.id.toString(), "UPSERT", JSONObject().put("id",payment.id).put("orderId",payment.orderId).put("partyType",payment.partyType).put("partyName",payment.partyName).put("amount",payment.amount).put("paymentDate",payment.paymentDate).put("method",payment.method).put("note",payment.note).put("proofUri",payment.proofUri).put("lastUpdated",payment.lastUpdated).toString())
+    }
+
     @Query("SELECT * FROM truck_dispatches ORDER BY dispatchDate DESC, id DESC")
     fun observeTruckDispatches(): kotlinx.coroutines.flow.Flow<List<TruckDispatchEntity>>
-    @Insert suspend fun insertTruckDispatch(dispatch: TruckDispatchEntity): Long
+    @Insert suspend fun insertTruckDispatchRaw(dispatch: TruckDispatchEntity): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertTruckDispatchRemote(dispatch: TruckDispatchEntity)
+    @Transaction
+    suspend fun insertTruckDispatch(dispatch: TruckDispatchEntity): Long {
+        val id = insertTruckDispatchRaw(dispatch)
+        queueSyncEvent("dispatch", id.toString(), "UPSERT", JSONObject().put("id",id).put("truckPlate",dispatch.truckPlate).put("driverPhone",dispatch.driverPhone).put("orderIds",dispatch.orderIds).put("dispatchDate",dispatch.dispatchDate).put("lastUpdated",dispatch.lastUpdated).toString())
+        return id
+    }
+
     @Query("DELETE FROM payments") suspend fun clearPayments()
     @Query("DELETE FROM truck_dispatches") suspend fun clearTruckDispatches()
     @Query("DELETE FROM orders") suspend fun clearOrders()
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertOrders(rows: List<OrderEntity>)
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertPayments(rows: List<PaymentEntity>)
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertTruckDispatches(rows: List<TruckDispatchEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertOrdersRaw(rows: List<OrderEntity>)
+    @Transaction
+    suspend fun insertOrders(rows: List<OrderEntity>) {
+        insertOrdersRaw(rows)
+        rows.forEach { row -> queueSyncEvent("order",row.id.toString(),"UPSERT",JSONObject().put("id",row.id).put("orderDate",row.orderDate).put("customer",row.customer).put("grain",row.grain).put("brandMill",row.brandMill).put("bags",row.bags).put("bagKg",row.bagKg).put("ratePerKg",row.ratePerKg).put("deliveryStatus",row.deliveryStatus).put("notes",row.notes).put("lastUpdated",row.lastUpdated).put("millName",row.millName).put("brandName",row.brandName).put("brandDetails",row.brandDetails).toString()) }
+    }
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertPaymentsRaw(rows: List<PaymentEntity>)
+    @Transaction
+    suspend fun insertPayments(rows: List<PaymentEntity>) {
+        insertPaymentsRaw(rows)
+        rows.forEach { row -> queueSyncEvent("payment",row.id.toString(),"UPSERT",JSONObject().put("id",row.id).put("orderId",row.orderId).put("partyType",row.partyType).put("partyName",row.partyName).put("amount",row.amount).put("paymentDate",row.paymentDate).put("method",row.method).put("note",row.note).put("proofUri",row.proofUri).put("lastUpdated",row.lastUpdated).toString()) }
+    }
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertTruckDispatchesRaw(rows: List<TruckDispatchEntity>)
+    @Transaction
+    suspend fun insertTruckDispatches(rows: List<TruckDispatchEntity>) {
+        insertTruckDispatchesRaw(rows)
+        rows.forEach { row -> queueSyncEvent("dispatch",row.id.toString(),"UPSERT",JSONObject().put("id",row.id).put("truckPlate",row.truckPlate).put("driverPhone",row.driverPhone).put("orderIds",row.orderIds).put("dispatchDate",row.dispatchDate).put("lastUpdated",row.lastUpdated).toString()) }
+    }
+
     @Query("SELECT COALESCE(SUM(amount),0) FROM payments WHERE orderId=:id AND partyType='CUSTOMER_RECEIPT'")
     suspend fun received(id: Long): Double
     @Query("SELECT COALESCE(SUM(amount),0) FROM payments WHERE orderId=:id AND partyType='MILL_PAYMENT'")
     suspend fun paidToMill(id: Long): Double
-}
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertSyncOutbox(row: SyncOutboxEntity)
+    @Query("DELETE FROM sync_outbox WHERE entityType=:type AND entityId=:id") suspend fun clearPendingForEntity(type: String, id: String)
+    @Query("SELECT value FROM sync_state WHERE key=:key LIMIT 1") suspend fun getSyncStateValue(key: String): String?
+    @Transaction
+    suspend fun queueSyncEvent(type: String, id: String, operation: String, payload: String) {
+        val base = getSyncStateValue("serverVersion:$type:$id")?.toLongOrNull() ?: 0L
+        clearPendingForEntity(type,id)
+        insertSyncOutbox(SyncOutboxEntity(UUID.randomUUID().toString(),type,id,operation,payload,base,System.currentTimeMillis()))
+    }
+}
 @Database(entities = [OrderEntity::class, PaymentEntity::class, TruckDispatchEntity::class, BusinessPartyEntity::class, BusinessLedgerEntryEntity::class, PurchaseInvoiceEntity::class, BusinessExpenseEntity::class, VehicleProfileEntity::class, DispatchAllocationEntity::class, DeliveryConfirmationEntity::class, ReceiptAllocationEntity::class, MillRateQuoteEntity::class, AuditEventEntity::class, WhatsAppOutboxEntity::class, SyncOutboxEntity::class, SyncStateEntity::class, EmployeeEntity::class], version = 7, exportSchema = false)
 abstract class BrokerDb : RoomDatabase() {
     abstract fun dao(): BrokerDao
