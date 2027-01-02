@@ -82,6 +82,13 @@ fun BusinessControlScreen(
                     val millPaidPaise = (payments.filter { it.partyType == "MILL_PAYMENT" }.sumOf { it.amount } * 100).toLong()
                     val purchasesPaise = purchases.sumOf { it.amountPaise }
                     val expensesPaise = expenses.sumOf { it.amountPaise }
+                    val brokeragePaise = brokerageRecords.filter { it.status == "INVOICED" || it.status == "RECEIVED" }.sumOf { it.amountPaise }
+                    val linkedContribution = orders.filter { order -> purchases.any { it.orderId == order.id } }.sumOf { order ->
+                        val purchaseCost = purchases.filter { it.orderId == order.id }.sumOf { it.amountPaise }
+                        val directCosts = expenses.filter { it.orderId == order.id }.sumOf { it.amountPaise }
+                        val brokerage = brokerageRecords.filter { it.orderId == order.id && it.status != "ESTIMATED" }.sumOf { it.amountPaise }
+                        (order.amount * 100).toLong() - purchaseCost + brokerage - directCosts
+                    }
                     val receivable = (salesPaise - receiptsPaise).coerceAtLeast(0)
                     val payable = (purchasesPaise - millPaidPaise).coerceAtLeast(0)
                     Text("Financial position", style = MaterialTheme.typography.titleLarge)
@@ -92,7 +99,9 @@ fun BusinessControlScreen(
                     BusinessMetricCard("Recorded mill payments", paiseToRupees(millPaidPaise), Modifier.fillMaxWidth())
                     BusinessMetricCard("Estimated mill payables", paiseToRupees(payable), Modifier.fillMaxWidth())
                     BusinessMetricCard("Recorded operating expenses", paiseToRupees(expensesPaise), Modifier.fillMaxWidth())
-                    Text("These are provisional totals from the records currently entered. Allocate receipts to orders and enter all supplier invoices and payments before relying on balances. Brokerage income is not included in profit until its recognition rules and related costs are recorded.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    BusinessMetricCard("Brokerage invoiced / received", paiseToRupees(brokeragePaise), Modifier.fillMaxWidth())
+                    BusinessMetricCard("Contribution on purchase-linked orders", paiseToRupees(linkedContribution), Modifier.fillMaxWidth())
+                    Text("Contribution is a provisional order-level estimate using customer sale value, linked mill purchase invoices, recorded brokerage and order-linked expenses. Unlinked costs, taxes, credit notes, shortages and unrecorded purchases are excluded; this is not statutory net profit.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("Quick status", style = MaterialTheme.typography.titleMedium)
                     Text("Offline sync queue: " + pendingSyncCount + " pending changes", style = MaterialTheme.typography.titleMedium)
                     val syncError = syncStates.firstOrNull { it.key == "last_sync_error" }?.value.orEmpty()
