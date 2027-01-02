@@ -46,6 +46,8 @@ fun BusinessControlScreen(
     val ledgerEntries by businessDao.observeLedgerEntries().collectAsState(initial = emptyList())
     val receiptAllocations by businessDao.observeReceiptAllocations().collectAsState(initial = emptyList())
     val whatsappMessages by businessDao.observeWhatsAppOutbox().collectAsState(initial = emptyList())
+    val syncStates by businessDao.observeSyncState().collectAsState(initial = emptyList())
+    val pendingSyncCount by businessDao.observePendingSyncCount().collectAsState(initial = 0)
     val deliveries by businessDao.observeDeliveryConfirmations().collectAsState(initial = emptyList())
     var tab by remember { mutableIntStateOf(0) }
     var message by remember { mutableStateOf("") }
@@ -91,6 +93,11 @@ fun BusinessControlScreen(
                     BusinessMetricCard("Recorded operating expenses", paiseToRupees(expensesPaise), Modifier.fillMaxWidth())
                     Text("These are provisional totals from the records currently entered. Allocate receipts to orders and enter all supplier invoices and payments before relying on balances. Brokerage income is not included in profit until its recognition rules and related costs are recorded.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("Quick status", style = MaterialTheme.typography.titleMedium)
+                    Text("Offline sync queue: " + pendingSyncCount + " pending changes", style = MaterialTheme.typography.titleMedium)
+                    val syncError = syncStates.firstOrNull { it.key == "last_sync_error" }?.value.orEmpty()
+                    val conflictData = syncStates.firstOrNull { it.key == "conflicts" }?.value.orEmpty()
+                    Text(if (syncError.isBlank()) "No recent sync error recorded." else "Last sync error: " + syncError, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (conflictData.isNotBlank() && conflictData != "[]") Text("Sync conflicts need review: " + conflictData, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     Text("${parties.size} active parties • ${purchases.size} purchase invoices • ${expenses.size} expenses • ${vehicles.size} vehicles • ${deliveries.size} delivery confirmations")
                 }
                 1 -> PartyEditor(parties, onSave = { row ->
