@@ -69,7 +69,7 @@ data class OrderEconomics(
 data class DispatchableOrder(val orderId: String, val orderedBags: Int, val bagWeightGrams: Long, val alreadyDispatchedBags: Int, val state: DispatchState) {
     init { require(orderedBags >= 0 && bagWeightGrams > 0 && alreadyDispatchedBags in 0..orderedBags) }
     val remainingBags: Int get() = (orderedBags - alreadyDispatchedBags).coerceAtLeast(0)
-    val remainingWeightKg: Double get() = remainingBags.toLong() * bagWeightGrams / 1_000_000.0
+    val remainingWeightKg: Double get() = remainingBags.toLong() * bagWeightGrams / 1_000.0
 }
 
 data class VehicleCapacity(val registration: String, val legalPayloadKg: Double) {
