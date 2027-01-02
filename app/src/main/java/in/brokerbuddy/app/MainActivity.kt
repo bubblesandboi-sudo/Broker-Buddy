@@ -2175,6 +2175,7 @@ fun Metric(label: String, value: String) {
 
 @Composable
 fun PaymentsScreen(orders: List<OrderEntity>, entries: List<PaymentEntity>) {
+    val context = LocalContext.current
     val ordersById = remember(orders) { orders.associateBy { it.id } }
     val customerPayments = remember(entries) { entries.filter { it.partyType == "CUSTOMER_RECEIPT" } }
     val received = remember(customerPayments) { customerPayments.sumOf { it.amount } }
@@ -2194,6 +2195,25 @@ fun PaymentsScreen(orders: List<OrderEntity>, entries: List<PaymentEntity>) {
                 ListItem(
                     headlineContent = { Text("Payment • ${money(payment.amount)}") },
                     supportingContent = { Text("${order?.customer ?: payment.partyName} • ${payment.paymentDate} • ${payment.method}\nLast updated: ${payment.lastUpdated}") }
+                    trailingContent = {
+                        if (payment.proofUri.isNotBlank()) {
+                            IconButton(onClick = {
+                                try {
+                                    val uri = Uri.parse(payment.proofUri)
+                                    val mime = context.contentResolver.getType(uri) ?: "application/octet-stream"
+                                    val share = Intent(Intent.ACTION_SEND).apply {
+                                        type = mime
+                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                        putExtra(Intent.EXTRA_TEXT, "Payment proof for order #${payment.orderId} • ${order?.customer ?: payment.partyName} • Mill: ${order?.millName?.ifBlank { order.brandMill } ?: "—"} • ${money(payment.amount)}")
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(Intent.createChooser(share, "Send payment proof to mill"))
+                                } catch (e: Exception) {
+                                    android.widget.Toast.makeText(context, "Unable to share proof: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
+                                }
+                            }) { Icon(Icons.Default.Share, contentDescription = "Share payment proof") }
+                        }
+                    }
                 )
                 HorizontalDivider()
             }
