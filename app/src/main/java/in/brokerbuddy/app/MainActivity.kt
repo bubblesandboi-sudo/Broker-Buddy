@@ -493,6 +493,23 @@ fun BrokerApp(dao: BrokerDao, db: BrokerDb) {
     fun saveRateHistory() { ratePrefs.edit().putString("history", encodeRateHistory(rateHistory.toList())).apply() }
     val hiddenRateMills = remember { mutableStateListOf<String>().apply { addAll(ratePrefs.getStringSet("hidden_mills", emptySet()).orEmpty()) } }
     fun saveHiddenRateMills() { ratePrefs.edit().putStringSet("hidden_mills", hiddenRateMills.toSet()).apply() }
+    val contactPrefs = remember { context.getSharedPreferences("broker_contacts", android.content.Context.MODE_PRIVATE) }
+    val contactNumbers = remember {
+        mutableStateMapOf<String, String>().apply {
+            try {
+                val json = JSONObject(contactPrefs.getString("numbers", "{}").orEmpty())
+                json.keys().forEach { key -> put(key, json.optString(key)) }
+            } catch (_: Exception) { }
+        }
+    }
+    fun saveContact(type: String, name: String, phone: String) {
+        val key = "$type|${name.trim()}"
+        val clean = phone.trim()
+        if (clean.isBlank()) contactNumbers.remove(key) else contactNumbers[key] = clean
+        val json = JSONObject()
+        contactNumbers.forEach { (k, v) -> json.put(k, v) }
+        contactPrefs.edit().putString("numbers", json.toString()).apply()
+    }
     val masterEntries = remember {
         mutableStateListOf<String>().apply { addAll(masterPrefs.getStringSet("entries", emptySet()).orEmpty()) }
     }
@@ -854,6 +871,8 @@ fun BrokerApp(dao: BrokerDao, db: BrokerDb) {
             grainsByMill = grainsByMill,
             onAdd = ::addMasterEntry,
             onRemove = ::removeMasterEntry,
+            contactNumbers = contactNumbers.toMap(),
+            onSaveContact = ::saveContact,
             onDismiss = { showMasterData = false }
         )
     }
@@ -1439,8 +1458,11 @@ fun MasterDataDialog(
     grainsByMill: Map<String, List<String>>,
     onAdd: (String, String, String) -> Unit,
     onRemove: (String) -> Unit,
+    contactNumbers: Map<String, String>,
+    onSaveContact: (String, String, String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     var category by remember { mutableStateOf("Customer") }
     var selectedMill by remember { mutableStateOf(mills.firstOrNull().orEmpty()) }
     LaunchedEffect(mills) {
@@ -1451,6 +1473,8 @@ fun MasterDataDialog(
     var scopeGrain by remember { mutableStateOf("") }
     var grainValue by remember { mutableStateOf("") }
     var value by remember { mutableStateOf("") }
+    var editingContactFor by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var contactInput by remember { mutableStateOf("") }
     val categories = listOf("Customer", "Mill", "Grain", "Brand + grain")
     val storageCategory = if (category == "Brand + grain") "Brand" else category
     val millGrains = (grainsByMill[selectedMill].orEmpty() + brandsByMillGrain[selectedMill].orEmpty().keys).distinct().sorted()
@@ -1512,12 +1536,36 @@ fun MasterDataDialog(
                 if (visible.isEmpty()) Text("No saved entries in this category.", style = MaterialTheme.typography.bodySmall)
                 visible.forEach { entry ->
                     val name = entry.substringAfterLast("|")
+                    val contactKey = "$storageCategory|$name"
+                    val savedPhone = contactNumbers[contactKey].orEmpty()
                     ListItem(
                         headlineContent = { Text(name) },
-                        supportingContent = { if (category == "Brand + grain") Text("Mill: $selectedMill • Grain: $scopeGrain") },
+                        supportingContent = {
+                            Column {
+                                if (category == "Brand + grain") Text("Mill: $selectedMill • Grain: $scopeGrain")
+                                if (storageCategory == "Customer" || storageCategory == "Mill") {
+                                    Text(if (savedPhone.isBlank()) "No phone number saved" else savedPhone)
+                                }
+                            }
+                        },
                         trailingContent = {
-                            IconButton(onClick = { onRemove(entry) }) {
-                                Icon(Icons.Default.DeleteOutline, contentDescription = "Remove $name")
+                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                if (storageCategory == "Customer" || storageCategory == "Mill") {
+                                    if (savedPhone.isNotBlank()) {
+                                        IconButton(onClick = { openWhatsApp(context, savedPhone) }) {
+                                            Icon(Icons.Default.Chat, contentDescription = "WhatsApp $name")
+                                        }
+                                    }
+                                    IconButton(onClick = {
+                                        editingContactFor = storageCategory to name
+                                        contactInput = savedPhone
+                                    }) {
+                                        Icon(Icons.Default.Phone, contentDescription = "Edit phone number for $name")
+                                    }
+                                }
+                                IconButton(onClick = { onRemove(entry) }) {
+                                    Icon(Icons.Default.DeleteOutline, contentDescription = "Remove $name")
+                                }
                             }
                         }
                     )
@@ -1526,6 +1574,46 @@ fun MasterDataDialog(
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } }
     )
+    editingContactFor?.let { (type, name) ->
+        AlertDialog(
+            onDismissRequest = { editingContactFor = null },
+            title = { Text("$type contact • $name") },
+            text = {
+                OutlinedTextField(
+                    value = contactInput,
+                    onValueChange = { contactInput = it.filter { ch -> ch.isDigit() || ch == '+' || ch == ' ' || ch == '-' } },
+                    label = { Text("Phone number (include country code)") },
+                    placeholder = { Text("+91 98765 43210") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onSaveContact(type, name, contactInput)
+                    editingContactFor = null
+                }) { Text("Save") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = {
+                        onSaveContact(type, name, "")
+                        editingContactFor = null
+                    }) { Text("Remove number") }
+                    TextButton(onClick = { editingContactFor = null }) { Text("Cancel") }
+                }
+            }
+        )
+    }
+}
+
+private fun openWhatsApp(context: android.content.Context, rawPhone: String) {
+    var digits = rawPhone.filter { it.isDigit() }
+    if (digits.length == 10) digits = "91$digits"
+    if (digits.isNotBlank()) {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$digits"))
+        context.startActivity(intent)
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
