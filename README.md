@@ -44,6 +44,7 @@ The Android sync client currently supports orders, payments, dispatches, parties
 - Employee records exist in the schema, but employee login and enforced role-based permissions are not yet implemented. Do not use this build as a staff access-control system.
 - The PC service is an event/version store; it does not yet provide a full desktop accounting UI.
 - Conflicts are detected and surfaced, but an owner-facing conflict-resolution workflow is still required.
+- Legacy order, payment and dispatch primary keys are local auto-incrementing integers. They are not yet globally collision-proof across multiple phones. Do not connect multiple active devices for concurrent production writes until a stable cross-device ID mapping is implemented and tested.
 - The current JSON backup/restore flow has not yet been expanded to include every new business table, audit event, sync state and WhatsApp record.
 - Automatic scheduled backups and full restore verification are still required.
 - Customer ageing, mill performance and retention analytics have calculation foundations but need complete UI/reporting.
