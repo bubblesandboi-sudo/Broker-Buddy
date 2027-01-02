@@ -861,7 +861,18 @@ fun BrokerApp(dao: BrokerDao, db: BrokerDb) {
         },
         onRemoveSuggestion = removeSuggestion,
         presetMill = selectedMillForEntry,
-        onSave = { newOrders -> scope.launch { newOrders.firstOrNull()?.let { saveOrderMasterData(it); restoreOrderSuggestions(it); dao.insertOrder(it) }; showAdd = false; selectedMillForEntry = "" } }
+        onSave = { newOrders -> scope.launch {
+            newOrders.firstOrNull()?.let { order ->
+                saveOrderMasterData(order)
+                restoreOrderSuggestions(order)
+                val id = dao.insertOrder(order)
+                val customerPhone = customerProfiles[order.customer]?.phone?.ifBlank { contactNumbers["Customer|${order.customer}"].orEmpty() }.orEmpty()
+                val millPhone = contactNumbers["Mill|${order.millName.ifBlank { order.brandMill }}"].orEmpty()
+                orderWhatsAppPrompt = OrderWhatsAppPrompt(order.copy(id = id), customerPhone, millPhone)
+            }
+            showAdd = false
+            selectedMillForEntry = ""
+        } }
     )
     if (showMasterData) {
         MasterDataDialog(
@@ -894,6 +905,52 @@ fun BrokerApp(dao: BrokerDao, db: BrokerDb) {
         OrderDetailDialog(order, dao, onDismiss = { selected = null },
             onEdit = { editing = it; selected = null },
             onDelete = { scope.launch { dao.deleteOrder(it); selected = null } })
+    }
+    orderWhatsAppPrompt?.let { prompt ->
+        val order = prompt.order
+        val orderLines = order.brandLines.joinToString("\n") { line ->
+            "• ${line.grain} / ${line.brand}: ${line.bags} bags × ${line.bagKg} kg @ ₹${"%.2f".format(Locale.US, line.ratePerKg)}/kg"
+        }
+        val customerMessage = buildString {
+            appendLine("ORDER DETAILS")
+            appendLine("Order No: #${order.id}")
+            appendLine("Date: ${order.orderDate}")
+            appendLine("Customer: ${order.customer}")
+            appendLine("Mill: ${order.millName.ifBlank { order.brandMill }}")
+            appendLine(orderLines)
+            appendLine("Total quantity: ${"%.2f".format(Locale.US, order.totalKg)} kg")
+            appendLine("Total amount: ₹${"%.2f".format(Locale.US, order.amount)}")
+            if (order.notes.isNotBlank()) appendLine("Notes: ${order.notes}")
+            appendLine("Please confirm the order details.")
+        }
+        val millMessage = buildString {
+            appendLine("NEW MILL ORDER")
+            appendLine("Order No: #${order.id}")
+            appendLine("Date: ${order.orderDate}")
+            appendLine("Customer: ${order.customer}")
+            appendLine(orderLines)
+            appendLine("Total quantity: ${"%.2f".format(Locale.US, order.totalKg)} kg")
+            if (order.notes.isNotBlank()) appendLine("Notes: ${order.notes}")
+            appendLine("Please confirm availability and dispatch details.")
+        }
+        AlertDialog(
+            onDismissRequest = { orderWhatsAppPrompt = null },
+            title = { Text("Order saved • WhatsApp") },
+            text = {
+                Column {
+                    Text("The order is saved. Choose which prefilled message to open in WhatsApp.")
+                    if (prompt.customerPhone.isBlank()) Text("Customer phone number is missing.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    if (prompt.millPhone.isBlank()) Text("Mill phone number is missing.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = {
+                Column(horizontalAlignment = androidx.compose.ui.Alignment.End) {
+                    TextButton(enabled = prompt.customerPhone.isNotBlank(), onClick = { openWhatsApp(context, prompt.customerPhone, customerMessage) }) { Text("WhatsApp customer") }
+                    TextButton(enabled = prompt.millPhone.isNotBlank(), onClick = { openWhatsApp(context, prompt.millPhone, millMessage) }) { Text("WhatsApp mill") }
+                    TextButton(onClick = { orderWhatsAppPrompt = null }) { Text("Done") }
+                }
+            }
+        )
     }
     pendingImport?.let { backup ->
         AlertDialog(
