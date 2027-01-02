@@ -62,6 +62,9 @@ interface BusinessDao {
     @Query("SELECT * FROM whatsapp_outbox ORDER BY createdAt DESC")
     fun observeWhatsAppOutbox(): Flow<List<WhatsAppOutboxEntity>>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveWhatsAppMessage(row: WhatsAppOutboxEntity)
+    @Query("SELECT * FROM whatsapp_outbox WHERE status = 'QUEUED' ORDER BY createdAt LIMIT 50") suspend fun pendingWhatsAppMessages(): List<WhatsAppOutboxEntity>
+    @Query("UPDATE whatsapp_outbox SET status=:status, providerMessageId=:providerId, lastError=:error, updatedAt=:updatedAt WHERE id=:id") suspend fun updateWhatsAppMessageStatus(id: String, status: String, providerId: String, error: String, updatedAt: Long)
+    @Query("UPDATE whatsapp_outbox SET status=:status, lastError=:error, updatedAt=:updatedAt WHERE providerMessageId=:providerId") suspend fun updateWhatsAppStatusByProviderId(providerId: String, status: String, error: String, updatedAt: Long)
 
     @Query("SELECT * FROM employees WHERE active = 1 ORDER BY displayName")
     fun observeEmployees(): Flow<List<EmployeeEntity>>
