@@ -13,6 +13,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.time.LocalDate
+import `in`.brokerbuddy.app.business.BusinessEngine
+import `in`.brokerbuddy.app.business.InvoiceBalance
+import `in`.brokerbuddy.app.business.Paise
 import java.util.UUID
 
 private fun rupeesToPaise(raw: String): Long? = try {
@@ -90,11 +94,23 @@ fun BusinessControlScreen(
                         (order.amount * 100).toLong() - purchaseCost + brokerage - directCosts
                     }
                     val receivable = (salesPaise - receiptsPaise).coerceAtLeast(0)
+                    val ageingInvoices = orders.mapNotNull { order ->
+                        try {
+                            val invoiceDate = LocalDate.parse(order.orderDate)
+                            val terms = parties.firstOrNull { it.name.equals(order.customer, true) }?.paymentTermsDays ?: 0
+                            val direct = payments.filter { it.partyType == "CUSTOMER_RECEIPT" && it.orderId == order.id && receiptAllocations.none { a -> a.paymentId == it.id } }.sumOf { (it.amount * 100).toLong() }
+                            val allocated = receiptAllocations.filter { it.orderId == order.id }.sumOf { it.amountPaise }
+                            InvoiceBalance(order.id.toString(), invoiceDate, invoiceDate.plusDays(terms.toLong()), Paise((order.amount * 100).toLong()), Paise(direct + allocated))
+                        } catch (_: Exception) { null }
+                    }
+                    val ageing = BusinessEngine.ageing(ageingInvoices, LocalDate.now())
                     val payable = (purchasesPaise - millPaidPaise).coerceAtLeast(0)
                     Text("Financial position", style = MaterialTheme.typography.titleLarge)
                     BusinessMetricCard("Recorded customer sales", paiseToRupees(salesPaise), Modifier.fillMaxWidth())
                     BusinessMetricCard("Customer receipts", paiseToRupees(receiptsPaise), Modifier.fillMaxWidth())
                     BusinessMetricCard("Estimated receivables", paiseToRupees(receivable), Modifier.fillMaxWidth())
+                    Text("Receivables ageing", style = MaterialTheme.typography.titleMedium)
+                    Text("0–7 days: " + paiseToRupees(ageing.current.value) + " • 8–15: " + paiseToRupees(ageing.days8to15.value) + " • 16–30: " + paiseToRupees(ageing.days16to30.value) + " • 31–60: " + paiseToRupees(ageing.days31to60.value) + " • 60+: " + paiseToRupees(ageing.over60.value), style = MaterialTheme.typography.bodySmall)
                     BusinessMetricCard("Recorded mill purchases", paiseToRupees(purchasesPaise), Modifier.fillMaxWidth())
                     BusinessMetricCard("Recorded mill payments", paiseToRupees(millPaidPaise), Modifier.fillMaxWidth())
                     BusinessMetricCard("Estimated mill payables", paiseToRupees(payable), Modifier.fillMaxWidth())
