@@ -207,7 +207,7 @@ private fun periodBounds(preset: String, customStart: String, customEnd: String)
     val cal = Calendar.getInstance()
     val end = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time)
     when (preset) {
-        "Last month" -> {
+        "This month" -> {
             cal.set(Calendar.DAY_OF_MONTH, 1)
             cal.add(Calendar.DAY_OF_MONTH, -1)
             val lastDay = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time)
@@ -350,7 +350,7 @@ private fun decodeBrokerBackup(raw: String): BrokerBackup {
 private val marathiUiText = mapOf(
     "Overview" to "आढावा", "Orders" to "ऑर्डर्स", "Payments" to "पेमेंट्स", "Mills" to "मिल्स",
     "Business overview" to "व्यवसायाचा आढावा", "Recent orders" to "अलीकडील ऑर्डर्स",
-    "Displayed period" to "दर्शविलेला कालावधी", "All time" to "संपूर्ण कालावधी", "Last month" to "मागील महिना",
+    "Displayed period" to "दर्शविलेला कालावधी", "All time" to "संपूर्ण कालावधी", "This month" to "या महिन्यात",
     "Last 6 months" to "मागील ६ महिने", "Last year" to "मागील वर्ष", "Custom range" to "सानुकूल कालावधी",
     "More" to "अधिक", "Settings" to "सेटिंग्ज", "Language" to "भाषा",
     "Choose the app interface language." to "अॅपची भाषा निवडा.",
@@ -489,6 +489,11 @@ fun BrokerApp(dao: BrokerDao, db: BrokerDb) {
     val periodOrders = remember(orders, rangeStart, rangeEnd) { orders.filter { dateInRange(it.orderDate, rangeStart, rangeEnd) } }
     val periodPayments = remember(allPayments, rangeStart, rangeEnd) { allPayments.filter { dateInRange(it.paymentDate, rangeStart, rangeEnd) } }
     var darkMode by remember { mutableStateOf(context.getSharedPreferences("broker_settings", android.content.Context.MODE_PRIVATE).getBoolean("dark_mode", false)) }
+    val settingsPrefs = remember { context.getSharedPreferences("broker_settings", android.content.Context.MODE_PRIVATE) }
+    var millsTabEnabled by remember { mutableStateOf(settingsPrefs.getBoolean("mills_tab_enabled", true)) }
+    var whatsappBackendUrl by remember { mutableStateOf(settingsPrefs.getString("whatsapp_backend_url", "").orEmpty()) }
+    var whatsappPhoneNumberId by remember { mutableStateOf(settingsPrefs.getString("whatsapp_phone_number_id", "").orEmpty()) }
+    var whatsappBusinessId by remember { mutableStateOf(settingsPrefs.getString("whatsapp_business_id", "").orEmpty()) }
     val suggestionPrefs = remember { context.getSharedPreferences("broker_suggestions", android.content.Context.MODE_PRIVATE) }
     val masterPrefs = remember { context.getSharedPreferences("broker_master_data", android.content.Context.MODE_PRIVATE) }
     val ratePrefs = remember { context.getSharedPreferences("broker_rate_history", android.content.Context.MODE_PRIVATE) }
@@ -797,14 +802,16 @@ fun BrokerApp(dao: BrokerDao, db: BrokerDb) {
                     icon = { Box(Modifier.size(24.dp), contentAlignment = androidx.compose.ui.Alignment.Center) { Icon(Icons.Default.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(22.dp)) } },
                     label = { Text("Payments", style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false) }
                 )
-                NavigationBarItem(
-                    selected = tab == 3,
-                    onClick = { tab = 3 },
-                    modifier = Modifier.weight(1f),
-                    alwaysShowLabel = true,
-                    icon = { Box(Modifier.size(24.dp), contentAlignment = androidx.compose.ui.Alignment.Center) { Icon(Icons.Default.Factory, contentDescription = null, modifier = Modifier.size(22.dp)) } },
-                    label = { Text("Mills", style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false) }
-                )
+                if (millsTabEnabled) {
+                    NavigationBarItem(
+                        selected = tab == 3,
+                        onClick = { tab = 3 },
+                        modifier = Modifier.weight(1f),
+                        alwaysShowLabel = true,
+                        icon = { Box(Modifier.size(24.dp), contentAlignment = androidx.compose.ui.Alignment.Center) { Icon(Icons.Default.Factory, contentDescription = null, modifier = Modifier.size(22.dp)) } },
+                        label = { Text("Mills", style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false) }
+                    )
+                }
                 NavigationBarItem(
                     selected = tab == 4,
                     onClick = { tab = 4 },
@@ -869,7 +876,22 @@ fun BrokerApp(dao: BrokerDao, db: BrokerDb) {
                             },
                             onDarkModeChange = { enabled ->
                                 darkMode = enabled
-                                context.getSharedPreferences("broker_settings", android.content.Context.MODE_PRIVATE).edit().putBoolean("dark_mode", enabled).apply()
+                                settingsPrefs.edit().putBoolean("dark_mode", enabled).apply()
+                            },
+                            millsTabEnabled = millsTabEnabled,
+                            onMillsTabChange = { enabled ->
+                                millsTabEnabled = enabled
+                                settingsPrefs.edit().putBoolean("mills_tab_enabled", enabled).apply()
+                                if (!enabled && tab == 3) tab = 4
+                            },
+                            whatsappBackendUrl = whatsappBackendUrl,
+                            onWhatsappBackendUrlChange = { whatsappBackendUrl = it },
+                            whatsappPhoneNumberId = whatsappPhoneNumberId,
+                            onWhatsappPhoneNumberIdChange = { whatsappPhoneNumberId = it },
+                            whatsappBusinessId = whatsappBusinessId,
+                            onWhatsappBusinessIdChange = { whatsappBusinessId = it },
+                            onSaveWhatsappConfig = {
+                                settingsPrefs.edit().putString("whatsapp_backend_url", whatsappBackendUrl.trim()).putString("whatsapp_phone_number_id", whatsappPhoneNumberId.trim()).putString("whatsapp_business_id", whatsappBusinessId.trim()).apply()
                             }
                         )
                     }
@@ -1123,7 +1145,7 @@ fun PeriodFilter(preset: String, onPresetChange: (String) -> Unit, startDate: St
     Column(Modifier.fillMaxWidth()) {
         Text("Displayed period", style = MaterialTheme.typography.labelLarge)
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("All time", "Last month", "Last 6 months", "Last year", "Custom range").forEach { option ->
+            listOf("All time", "This month", "Last 6 months", "Last year", "Custom range").forEach { option ->
                 FilterChip(selected = preset == option, onClick = { onPresetChange(option) }, label = { Text(option) })
             }
         }
@@ -1474,7 +1496,7 @@ fun AddOrderDialog(customers: List<String>, mills: List<String>, grainsByMill: M
 
     AlertDialog(onDismissRequest = onDismiss, title = { Text(if (initialOrder == null) "New order" else "Edit order #${initialOrder.id}") },
         text = {
-            Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState())) {
+            Column(Modifier.heightIn(max = 700.dp).verticalScroll(rememberScrollState())) {
                 DateField("Order date", date) { date = it }
                 SuggestionField("Customer name", customer, customers, onRemove = { onRemoveSuggestion("Customer", "", it) }) { customer = it }
                 SuggestionField("Mill", mill, mills, onRemove = { onRemoveSuggestion("Mill", "", it) }) { selectedMill ->
@@ -2170,42 +2192,44 @@ fun PaymentsScreen(orders: List<OrderEntity>, entries: List<PaymentEntity>) {
  
 @Composable
 fun MoreScreen(
-    marathi: Boolean,
-    darkMode: Boolean,
-    onLanguageChange: (Boolean) -> Unit,
-    onDarkModeChange: (Boolean) -> Unit
+    marathi: Boolean, darkMode: Boolean,
+    onLanguageChange: (Boolean) -> Unit, onDarkModeChange: (Boolean) -> Unit,
+    millsTabEnabled: Boolean, onMillsTabChange: (Boolean) -> Unit,
+    whatsappBackendUrl: String, onWhatsappBackendUrlChange: (String) -> Unit,
+    whatsappPhoneNumberId: String, onWhatsappPhoneNumberIdChange: (String) -> Unit,
+    whatsappBusinessId: String, onWhatsappBusinessIdChange: (String) -> Unit,
+    onSaveWhatsappConfig: () -> Unit
 ) {
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text("Settings", style = MaterialTheme.typography.headlineSmall)
         ElevatedCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Language", style = MaterialTheme.typography.titleMedium)
-                        Text("Choose the app interface language.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column(Modifier.weight(1f)) { Text("Language", style = MaterialTheme.typography.titleMedium); Text("Choose the app interface language.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     Switch(checked = marathi, onCheckedChange = onLanguageChange)
                 }
                 Text(if (marathi) "मराठी" else "English", style = MaterialTheme.typography.labelLarge)
                 HorizontalDivider()
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Dark mode", style = MaterialTheme.typography.titleMedium)
-                        Text("Use a darker colour scheme throughout the app.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column(Modifier.weight(1f)) { Text("Dark mode", style = MaterialTheme.typography.titleMedium); Text("Use a darker colour scheme throughout the app.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     Switch(checked = darkMode, onCheckedChange = onDarkModeChange)
                 }
+                HorizontalDivider()
+                Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column(Modifier.weight(1f)) { Text("Show Mills tab", style = MaterialTheme.typography.titleMedium); Text("Hide mill and truck planning screens when not needed. Existing records remain saved.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    Switch(checked = millsTabEnabled, onCheckedChange = onMillsTabChange)
+                }
+            }
+        }
+        ElevatedCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("WhatsApp Business API", style = MaterialTheme.typography.titleMedium)
+                Text("Prepare the secure backend connection here. Keep the Meta access token on your server; never store it in the Android app.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(whatsappBackendUrl, onWhatsappBackendUrlChange, label = { Text("Secure backend URL (HTTPS)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(whatsappPhoneNumberId, onWhatsappPhoneNumberIdChange, label = { Text("Meta phone number ID") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(whatsappBusinessId, onWhatsappBusinessIdChange, label = { Text("WhatsApp Business Account ID") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                Text("Status: Configuration only. Automatic sending remains inactive until a secure backend is deployed and connected.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                Button(onClick = onSaveWhatsappConfig, modifier = Modifier.fillMaxWidth()) { Text("Save WhatsApp configuration") }
             }
         }
         Text("Business records and names are kept exactly as entered. Only interface labels are translated.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
