@@ -156,6 +156,26 @@ abstract class BrokerDb : RoomDatabase() {
 
 data class BrandLineRecord(val brand: String, val bags: Int, val bagKg: Double, val ratePerKg: Double, val grain: String = "")
 
+
+data class MillRateRecord(val mill: String, val grain: String, val brand: String, val ratePerKg: Double, val date: String)
+
+private fun encodeRateHistory(rows: List<MillRateRecord>): String = JSONArray().apply {
+    rows.forEach { row -> put(JSONObject().put("mill", row.mill).put("grain", row.grain).put("brand", row.brand).put("ratePerKg", row.ratePerKg).put("date", row.date)) }
+}.toString()
+
+private fun decodeRateHistory(raw: String): List<MillRateRecord> = try {
+    val array = JSONArray(raw)
+    (0 until array.length()).mapNotNull { i ->
+        val row = array.getJSONObject(i)
+        val rate = row.optDouble("ratePerKg", Double.NaN)
+        val mill = row.optString("mill").trim()
+        val grain = row.optString("grain").trim()
+        val brand = row.optString("brand").trim()
+        val date = row.optString("date")
+        if (mill.isNotBlank() && grain.isNotBlank() && brand.isNotBlank() && rate.isFinite() && rate >= 0.0 && date.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))) MillRateRecord(mill, grain, brand, rate, date) else null
+    }
+} catch (_: Exception) { emptyList() }
+
 private data class PendingDeleteConfirmation(val title: String, val message: String, val action: () -> Unit)
 
 private fun encodeBrandLines(lines: List<BrandLineRecord>): String = JSONArray().apply {
@@ -754,7 +774,11 @@ fun BrokerApp(dao: BrokerDao, db: BrokerDb) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 tabStateHolder.SaveableStateProvider(tab) {
                     when (tab) {
-                        0 -> Dashboard(periodOrders, periodPayments)
+                        0 -> Dashboard(periodOrders, periodPayments, knownMills, grainsByMill, availableBrandsByMillGrain, rateHistory.toList(), onSaveRate = { record ->
+                            rateHistory.removeAll { it.mill == record.mill && it.grain == record.grain && it.brand == record.brand && it.date == record.date }
+                            rateHistory.add(record)
+                            saveRateHistory()
+                        })
                         1 -> OrdersScreen(
                             periodOrders,
                             receivedByOrder,
@@ -1005,8 +1029,9 @@ fun DateField(label: String, value: String, onValueChange: (String) -> Unit) {
     }
 }
 @Composable
-fun Dashboard(orders: List<OrderEntity>, payments: List<PaymentEntity>) {
+fun Dashboard(orders: List<OrderEntity>, payments: List<PaymentEntity>, mills: List<String>, grainsByMill: Map<String, List<String>>, brandsByMillGrain: Map<String, Map<String, List<String>>>, rateHistory: List<MillRateRecord>, onSaveRate: (MillRateRecord) -> Unit) {
     var selectedOverview by remember { mutableStateOf<String?>(null) }
+    var showRates by remember { mutableStateOf(false) }
     val pending = remember(orders) { orders.filter { it.deliveryStatus == "Pending" } }
     val dispatched = remember(orders) { orders.filter { it.deliveryStatus == "Dispatched" } }
     val delivered = remember(orders) { orders.filter { it.deliveryStatus == "Delivered" } }
@@ -1019,7 +1044,13 @@ fun Dashboard(orders: List<OrderEntity>, payments: List<PaymentEntity>) {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Text("Business overview", style = MaterialTheme.typography.headlineSmall)
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(8.dp))
+        FilledTonalButton(onClick = { showRates = true }, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Default.PriceChange, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text("Rates")
+        }
+        Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OverviewTile("Orders recorded", orders.size.toString(), "All orders", Modifier.weight(1f)) { selectedOverview = "Orders recorded" }
             OverviewTile("Total order value", money(totalValue), "Gross order value", Modifier.weight(1f)) { selectedOverview = "Total order value" }
@@ -1037,6 +1068,8 @@ fun Dashboard(orders: List<OrderEntity>, payments: List<PaymentEntity>) {
         orders.take(5).forEach { Text("• ${it.customer} — ${it.grain}, ${it.bags} bags — ${it.orderDate}") }
         Spacer(Modifier.height(12.dp))
     }
+
+    if (showRates) RatesDialog(mills, grainsByMill, brandsByMillGrain, rateHistory, onSaveRate, onDismiss = { showRates = false })
 
     selectedOverview?.let { section ->
         val details: List<String> = when (section) {
@@ -1101,6 +1134,81 @@ fun Dashboard(orders: List<OrderEntity>, payments: List<PaymentEntity>) {
             confirmButton = { TextButton(onClick = { selectedOverview = null }) { Text("Close") } }
         )
     }
+}
+
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RatesDialog(
+    mills: List<String>,
+    grainsByMill: Map<String, List<String>>,
+    brandsByMillGrain: Map<String, Map<String, List<String>>>,
+    history: List<MillRateRecord>,
+    onSaveRate: (MillRateRecord) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var selectedMill by remember(mills) { mutableStateOf(mills.firstOrNull().orEmpty()) }
+    var millMenuExpanded by remember { mutableStateOf(false) }
+    val todayDate = today()
+    val baselineDate = remember(todayDate) {
+        val cal = Calendar.getInstance()
+        cal.time = Date(millisFromDate(todayDate))
+        cal.add(Calendar.DAY_OF_YEAR, -14)
+        SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time)
+    }
+    val grainNames = grainsByMill[selectedMill].orEmpty()
+    val brandRows = remember(selectedMill, grainNames, brandsByMillGrain) {
+        grainNames.flatMap { grain -> brandsByMillGrain[selectedMill]?.get(grain).orEmpty().map { brand -> Triple(grain, brand, "$selectedMill|$grain|$brand") } }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Today's rates") },
+        text = {
+            Column(Modifier.fillMaxWidth().heightIn(max = 560.dp).verticalScroll(rememberScrollState())) {
+                Text("Enter the current rate per kg for each mill, grain and brand. Previous entries are retained for the 2-week comparison.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(10.dp))
+                ExposedDropdownMenuBox(expanded = millMenuExpanded, onExpandedChange = { millMenuExpanded = it }) {
+                    OutlinedTextField(value = selectedMill, onValueChange = {}, readOnly = true, label = { Text("Mill") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = millMenuExpanded) }, modifier = Modifier.menuAnchor().fillMaxWidth())
+                    ExposedDropdownMenu(expanded = millMenuExpanded, onDismissRequest = { millMenuExpanded = false }) {
+                        mills.forEach { mill -> DropdownMenuItem(text = { Text(mill) }, onClick = { selectedMill = mill; millMenuExpanded = false }) }
+                    }
+                }
+                Text("Rate date: $todayDate", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
+                if (selectedMill.isBlank() || brandRows.isEmpty()) {
+                    Text(if (selectedMill.isBlank()) "No mills are registered yet. Add a mill and its grains and brands first." else "No grains or brands are registered for this mill yet.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 12.dp))
+                }
+                brandRows.forEach { (grain, brand, key) ->
+                    val matching = history.filter { it.mill == selectedMill && it.grain == grain && it.brand == brand }
+                    val latest = matching.filter { it.date <= todayDate }.maxByOrNull { it.date }
+                    val baseline = matching.filter { it.date <= baselineDate }.maxByOrNull { it.date }
+                    var rateInput by remember(key, latest?.date, latest?.ratePerKg) { mutableStateOf(latest?.ratePerKg?.let { "%.2f".format(Locale.US, it) }.orEmpty()) }
+                    ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text("$grain • $brand", style = MaterialTheme.typography.titleSmall)
+                            Text(latest?.let { "Current saved rate: ₹%.2f/kg • %s".format(Locale.US, it.ratePerKg, it.date) } ?: "No rate saved yet", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            val trendText = when {
+                                latest == null -> "2-week trend: No current rate"
+                                baseline == null -> "2-week trend: Not enough history yet"
+                                latest.ratePerKg > baseline.ratePerKg -> "↑ Increased by ₹%.2f/kg in 2 weeks".format(Locale.US, latest.ratePerKg - baseline.ratePerKg)
+                                latest.ratePerKg < baseline.ratePerKg -> "↓ Decreased by ₹%.2f/kg in 2 weeks".format(Locale.US, baseline.ratePerKg - latest.ratePerKg)
+                                else -> "→ No change over the 2-week period"
+                            }
+                            Text(trendText, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                OutlinedTextField(value = rateInput, onValueChange = { value -> rateInput = value.filter { it.isDigit() || it == '.' }.take(12) }, label = { Text("New rate (₹/kg)") }, modifier = Modifier.weight(1f), singleLine = true)
+                                Spacer(Modifier.width(8.dp))
+                                Button(enabled = rateInput.toDoubleOrNull()?.let { it >= 0.0 && it.isFinite() } == true, onClick = {
+                                    val amount = rateInput.toDoubleOrNull() ?: return@Button
+                                    onSaveRate(MillRateRecord(selectedMill, grain, brand, amount, todayDate))
+                                }) { Text("Save") }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } }
+    )
 }
 
 @Composable
