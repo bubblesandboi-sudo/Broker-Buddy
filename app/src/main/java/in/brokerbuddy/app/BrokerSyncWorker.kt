@@ -148,7 +148,7 @@ class BrokerSyncWorker(context: Context, params: WorkerParameters) : CoroutineWo
                 val parameters = JSONArray()
                 for (i in 0 until parameterArray.length()) parameters.put(JSONObject().put("type", "text").put("text", parameterArray.optString(i)))
                 val body = JSONObject().put("recipient", message.recipientPhone).put("template_name", message.templateName)
-                    .put("language_code", message.languageCode).put("parameters", parameters)
+                    .put("language_code", message.languageCode).put("parameters", parameters).put("opt_in_recorded", message.optInRecorded)
                     .put("message_id", message.id).toString().toRequestBody(jsonType)
                 val send = Request.Builder().url("$baseUrl/v1/whatsapp/send").header("Authorization", "Bearer $token").post(body).build()
                 val sent = client.newCall(send).execute().use { response ->
