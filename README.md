@@ -42,3 +42,25 @@ The GitHub Actions workflow builds `app-debug.apk` on pushes to `main` and manua
 ## Current development status
 
 This is the clean foundation stage. Navigation, the Room schema, indexes, offline-sync outbox, settings controls and CI workflow are present. The full business workflows are being implemented in stages; placeholder screens are not yet production features.
+
+
+## Business operations foundation (January 2027)
+
+A first business-logic layer has been added under `app/src/main/java/in/brokerbuddy/app/business`:
+
+- Integer-paise money type and debit/credit ledger primitives.
+- Customer receivables ageing buckets (0–7, 8–15, 16–30, 31–60 and 60+ days).
+- Validation for allocating one receipt across multiple orders without over-allocation.
+- Brokerage calculations by bag, quintal, tonne, percentage or manual amount.
+- Order contribution model that separates sales, mill purchase, brokerage and direct costs.
+- Partial-dispatch remaining-quantity and vehicle payload calculations.
+- Pending-only mill tonnage calculation; dispatched and delivered quantities are excluded.
+- Mill quote comparison, customer activity trend, credit-limit assessment and cash-flow forecast primitives.
+- Audit-event model for recording who changed what, when and why.
+- Unit tests for the accounting and dispatch calculation rules.
+
+The More tab now exposes a business-intelligence screen using existing records. It reports recorded sales, receipts, customer receivables, recorded mill payments, order statuses, tonnage and customer/mill summaries. It explicitly does not claim that sales turnover is profit.
+
+### Important implementation boundary
+
+This is not yet the completed end-to-end rollout. The existing production UI still uses the legacy Room schema and Double-based amounts; the newer UUID/paise schema is not yet the active database. The new business engine is a tested domain foundation, not a live replacement for the existing accounting screens. Employee authentication, persistent customer/mill ledgers, payment allocation UI, audit persistence, supplier purchase invoices, expenses, brokerage entry, partial dispatch UI, delivery confirmation, automated backups, WhatsApp API transport/webhooks and PC sync still require integration and server implementation. No automatic WhatsApp sending or PC synchronisation is claimed as active.
