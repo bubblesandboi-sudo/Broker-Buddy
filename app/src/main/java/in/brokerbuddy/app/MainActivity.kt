@@ -485,6 +485,7 @@ fun BrokerApp(dao: BrokerDao, db: BrokerDb) {
     val orders by dao.observeOrders().collectAsState(initial = emptyList())
     val allPayments by dao.observeAllPayments().collectAsState(initial = emptyList())
     var tab by remember { mutableStateOf(0) }
+    var showBusinessInsights by rememberSaveable { mutableStateOf(false) }
     val tabStateHolder = rememberSaveableStateHolder()
     var periodPreset by remember { mutableStateOf("All time") }
     var customStart by remember { mutableStateOf(today()) }
@@ -871,7 +872,7 @@ fun BrokerApp(dao: BrokerDao, db: BrokerDb) {
                         )
                         2 -> PaymentsScreen(periodOrders, periodPayments)
                         3 -> MillScreen(periodOrders, dao, rangeStart, rangeEnd, onAddForMill = { mill -> selectedMillForEntry = mill; showAdd = true })
-                        4 -> MoreScreen(
+                        4 -> if (showBusinessInsights) BusinessInsightsScreen(orders, allPayments) { showBusinessInsights = false } else MoreScreen(
                             marathi = marathi,
                             darkMode = darkMode,
                             onLanguageChange = { enabled ->
@@ -896,7 +897,8 @@ fun BrokerApp(dao: BrokerDao, db: BrokerDb) {
                             onWhatsappBusinessIdChange = { whatsappBusinessId = it },
                             onSaveWhatsappConfig = {
                                 settingsPrefs.edit().putString("whatsapp_backend_url", whatsappBackendUrl.trim()).putString("whatsapp_phone_number_id", whatsappPhoneNumberId.trim()).putString("whatsapp_business_id", whatsappBusinessId.trim()).apply()
-                            }
+                            },
+                            onOpenBusinessInsights = { showBusinessInsights = true }
                         )
                     }
                 }
@@ -2230,7 +2232,8 @@ fun MoreScreen(
     whatsappBackendUrl: String, onWhatsappBackendUrlChange: (String) -> Unit,
     whatsappPhoneNumberId: String, onWhatsappPhoneNumberIdChange: (String) -> Unit,
     whatsappBusinessId: String, onWhatsappBusinessIdChange: (String) -> Unit,
-    onSaveWhatsappConfig: () -> Unit
+    onSaveWhatsappConfig: () -> Unit,
+    onOpenBusinessInsights: () -> Unit
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text("Settings", style = MaterialTheme.typography.headlineSmall)
@@ -2264,6 +2267,7 @@ fun MoreScreen(
                 Button(onClick = onSaveWhatsappConfig, modifier = Modifier.fillMaxWidth()) { Text("Save WhatsApp configuration") }
             }
         }
+        OutlinedButton(onClick = onOpenBusinessInsights, modifier = Modifier.fillMaxWidth()) { Text("Open business intelligence") }
         Text("Business records and names are kept exactly as entered. Only interface labels are translated.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
