@@ -188,7 +188,7 @@ interface BrokerDao {
         insertSyncOutbox(SyncOutboxEntity(UUID.randomUUID().toString(),type,id,operation,payload,base,System.currentTimeMillis()))
     }
 }
-@Database(entities = [OrderEntity::class, PaymentEntity::class, TruckDispatchEntity::class, BusinessPartyEntity::class, BusinessLedgerEntryEntity::class, PurchaseInvoiceEntity::class, BusinessExpenseEntity::class, VehicleProfileEntity::class, DispatchAllocationEntity::class, DeliveryConfirmationEntity::class, ReceiptAllocationEntity::class, MillRateQuoteEntity::class, AuditEventEntity::class, WhatsAppOutboxEntity::class, SyncOutboxEntity::class, SyncStateEntity::class, EmployeeEntity::class], version = 7, exportSchema = false)
+@Database(entities = [OrderEntity::class, PaymentEntity::class, TruckDispatchEntity::class, BusinessPartyEntity::class, BusinessLedgerEntryEntity::class, PurchaseInvoiceEntity::class, BrokerageRecordEntity::class, BusinessExpenseEntity::class, VehicleProfileEntity::class, DispatchAllocationEntity::class, DeliveryConfirmationEntity::class, ReceiptAllocationEntity::class, MillRateQuoteEntity::class, AuditEventEntity::class, WhatsAppOutboxEntity::class, SyncOutboxEntity::class, SyncStateEntity::class, EmployeeEntity::class], version = 7, exportSchema = false)
 abstract class BrokerDb : RoomDatabase() {
     abstract fun dao(): BrokerDao
     abstract fun businessDao(): BusinessDao
