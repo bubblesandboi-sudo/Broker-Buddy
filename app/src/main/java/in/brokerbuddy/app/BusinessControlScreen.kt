@@ -323,6 +323,11 @@ private fun RateEditor(quotes:List<MillRateQuoteEntity>,onSave:(MillRateQuoteEnt
     OutlinedTextField(stock,{stock=it},label={Text("Stock: Available / Unavailable / Unknown")},modifier=Modifier.fillMaxWidth())
     OutlinedTextField(moq,{moq=it},label={Text("Minimum bags")},modifier=Modifier.fillMaxWidth())
     Button(onClick={val p=rupeesToPaise(rate);if(mill.isNotBlank()&&grain.isNotBlank()&&brand.isNotBlank()&&p!=null)onSave(MillRateQuoteEntity(UUID.randomUUID().toString(),mill.trim(),grain.trim(),brand.trim(),p,date,valid,when(stock.lowercase()){"available"->true;"unavailable"->false;else->null},moq.toIntOrNull()))},modifier=Modifier.fillMaxWidth(),enabled=mill.isNotBlank()&&grain.isNotBlank()&&brand.isNotBlank()&&rupeesToPaise(rate)!=null){Text("Save quote")}
+    Text("Lowest recorded quote by grain and brand", style = MaterialTheme.typography.titleMedium)
+    quotes.groupBy { it.grain.lowercase() + "|" + it.brand.lowercase() }.values.forEach { group ->
+        val cheapest = group.minByOrNull { it.ratePaisePerKg } ?: return@forEach
+        ListItem(headlineContent = { Text(cheapest.grain + " / " + cheapest.brand + " • " + cheapest.millName) }, supportingContent = { Text(paiseToRupees(cheapest.ratePaisePerKg) + " per kg • quoted " + cheapest.quotedOn + " • " + group.size + " mill quotes") })
+    }
     quotes.take(40).forEach{ListItem(headlineContent={Text("${it.millName} • ${it.grain} / ${it.brand}")},supportingContent={Text("${paiseToRupees(it.ratePaisePerKg)} per kg • ${it.quotedOn} • valid to ${it.validUntil.ifBlank{"—"}}")})}
 }
  
