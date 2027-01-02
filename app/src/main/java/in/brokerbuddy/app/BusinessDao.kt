@@ -66,6 +66,16 @@ interface BusinessDao {
     fun observeEmployees(): Flow<List<EmployeeEntity>>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveEmployee(row: EmployeeEntity)
 
+    @Query("DELETE FROM sync_outbox WHERE entityType=:type AND entityId=:id") suspend fun clearPendingForEntity(type: String, id: String)
+    @Query("SELECT value FROM sync_state WHERE key=:key LIMIT 1") suspend fun getSyncStateValue(key: String): String?
+    @Transaction
+    suspend fun queueSyncEvent(type: String, id: String, operation: String, payload: String) {
+        if (getSyncStateValue("applying_remote") == "1") return
+        val base = getSyncStateValue("serverVersion:$type:$id")?.toLongOrNull() ?: 0L
+        clearPendingForEntity(type, id)
+        saveSyncEvent(SyncOutboxEntity(java.util.UUID.randomUUID().toString(), type, id, operation, payload, base, System.currentTimeMillis()))
+    }
+
     @Query("SELECT * FROM sync_outbox ORDER BY createdAt LIMIT 100")
     suspend fun pendingSyncEvents(): List<SyncOutboxEntity>
     @Query("DELETE FROM sync_outbox WHERE id = :id")
