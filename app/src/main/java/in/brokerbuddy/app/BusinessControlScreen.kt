@@ -187,7 +187,7 @@ private fun PurchaseEditor(purchases: List<PurchaseInvoiceEntity>, onSave:(Purch
 
 @Composable
 private fun ExpenseEditor(onSave:(BusinessExpenseEntity)->Unit, expenses:List<BusinessExpenseEntity>) {
-    var category by remember{mutableStateOf("Freight")};var amount by remember{mutableStateOf("")};var date by remember{mutableStateOf(today())}
+    var category by remember{mutableStateOf("Freight")};var amount by remember{mutableStateOf("")};var date by remember{mutableStateOf(todayBusiness())}
     var paidTo by remember{mutableStateOf("")};var method by remember{mutableStateOf("Cash")};var reference by remember{mutableStateOf("")};var note by remember{mutableStateOf("")}
     Text("Record business expense",style=MaterialTheme.typography.titleMedium)
     OutlinedTextField(category,{category=it},label={Text("Category (freight, hamali, toll, salary...)")},modifier=Modifier.fillMaxWidth())
@@ -239,7 +239,7 @@ private fun DispatchEditor(orders:List<OrderEntity>,vehicles:List<VehicleProfile
         if(order!=null&&count!=null&&count>0&&count<=order.bags&&truck.isNotBlank()) scope.launch {
             val already=businessDao.dispatchedBags(order.id)
             if(count+already>order.bags){onSaved("Dispatch exceeds remaining order bags.");return@launch}
-            val now=today()
+            val now=todayBusiness()
             val dispatch=TruckDispatchEntity(truckPlate=truck,driverPhone=driver,orderIds=JSONArray().put(order.id).toString(),dispatchDate=now,lastUpdated=now)
             val dispatchId=orderDao.insertTruckDispatch(dispatch)
             businessDao.saveDispatchAllocations(listOf(DispatchAllocationEntity(dispatchId,order.id,count)))
@@ -256,7 +256,7 @@ private fun DispatchEditor(orders:List<OrderEntity>,vehicles:List<VehicleProfile
 
 @Composable
 private fun RateEditor(quotes:List<MillRateQuoteEntity>,onSave:(MillRateQuoteEntity)->Unit){
-    var mill by remember{mutableStateOf("")};var grain by remember{mutableStateOf("")};var brand by remember{mutableStateOf("")};var rate by remember{mutableStateOf("")};var date by remember{mutableStateOf(today())};var valid by remember{mutableStateOf("")};var stock by remember{mutableStateOf("Unknown")};var moq by remember{mutableStateOf("")}
+    var mill by remember{mutableStateOf("")};var grain by remember{mutableStateOf("")};var brand by remember{mutableStateOf("")};var rate by remember{mutableStateOf("")};var date by remember{mutableStateOf(todayBusiness())};var valid by remember{mutableStateOf("")};var stock by remember{mutableStateOf("Unknown")};var moq by remember{mutableStateOf("")}
     Text("Mill rate register",style=MaterialTheme.typography.titleMedium)
     OutlinedTextField(mill,{mill=it},label={Text("Mill")},modifier=Modifier.fillMaxWidth())
     OutlinedTextField(grain,{grain=it},label={Text("Grain")},modifier=Modifier.fillMaxWidth())
