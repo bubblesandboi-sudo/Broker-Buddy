@@ -85,6 +85,8 @@ interface BusinessDao {
     @Query("DELETE FROM sync_outbox WHERE id = :id")
     suspend fun deleteSyncEvent(id: String)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveSyncState(row: SyncStateEntity)
+    @Query("SELECT * FROM sync_state ORDER BY key") fun observeSyncState(): Flow<List<SyncStateEntity>>
+    @Query("SELECT COUNT(*) FROM sync_outbox") fun observePendingSyncCount(): Flow<Int>
     @Query("SELECT * FROM sync_state WHERE key = :key LIMIT 1")
     suspend fun getSyncState(key: String): SyncStateEntity?
 
