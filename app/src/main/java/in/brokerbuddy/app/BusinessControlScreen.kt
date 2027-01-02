@@ -43,6 +43,9 @@ fun BusinessControlScreen(
     val vehicles by businessDao.observeVehicles().collectAsState(initial = emptyList())
     val quotes by businessDao.observeMillQuotes().collectAsState(initial = emptyList())
     val audit by businessDao.observeAuditEvents().collectAsState(initial = emptyList())
+    val ledgerEntries by businessDao.observeLedgerEntries().collectAsState(initial = emptyList())
+    val receiptAllocations by businessDao.observeReceiptAllocations().collectAsState(initial = emptyList())
+    val whatsappMessages by businessDao.observeWhatsAppOutbox().collectAsState(initial = emptyList())
     val deliveries by businessDao.observeDeliveryConfirmations().collectAsState(initial = emptyList())
     var tab by remember { mutableIntStateOf(0) }
     var message by remember { mutableStateOf("") }
@@ -64,7 +67,7 @@ fun BusinessControlScreen(
             TextButton(onClick = onBack) { Text("Back") }
         }
         ScrollableTabRow(selectedTabIndex = tab, edgePadding = 0.dp) {
-            listOf("Overview", "Parties", "Purchases", "Expenses", "Fleet", "Dispatch", "Rates", "Audit").forEachIndexed { index, label ->
+            listOf("Overview", "Parties", "Purchases", "Expenses", "Fleet", "Dispatch", "Rates", "Ledgers", "Delivery", "WhatsApp", "Audit").forEachIndexed { index, label ->
                 Tab(selected = tab == index, onClick = { tab = index }, text = { Text(label) })
             }
         }
@@ -116,7 +119,10 @@ fun BusinessControlScreen(
                     auditAndQueue("mill_rate", row.id, "UPSERT", JSONObject().put("id",row.id).put("millName",row.millName).put("grain",row.grain).put("brand",row.brand).put("ratePaisePerKg",row.ratePaisePerKg).put("quotedOn",row.quotedOn).put("validUntil",row.validUntil).put("stockAvailable",row.stockAvailable).put("minimumBags",row.minimumBags).put("note",row.note))
                     message = "Mill quote saved"
                 })
-                7 -> {
+                7 -> LedgerEditor(parties, ledgerEntries, receiptAllocations, payments, orders, businessDao)
+                8 -> DeliveryEditor(orders, orderDao, businessDao, onSaved = { message = it })
+                9 -> WhatsAppQueueEditor(whatsappMessages, businessDao, onSaved = { message = it })
+                10 -> {
                     Text("Change history", style = MaterialTheme.typography.titleLarge)
                     audit.forEach { row ->
                         ListItem(
@@ -268,4 +274,122 @@ private fun RateEditor(quotes:List<MillRateQuoteEntity>,onSave:(MillRateQuoteEnt
     OutlinedTextField(moq,{moq=it},label={Text("Minimum bags")},modifier=Modifier.fillMaxWidth())
     Button(onClick={val p=rupeesToPaise(rate);if(mill.isNotBlank()&&grain.isNotBlank()&&brand.isNotBlank()&&p!=null)onSave(MillRateQuoteEntity(UUID.randomUUID().toString(),mill.trim(),grain.trim(),brand.trim(),p,date,valid,when(stock.lowercase()){"available"->true;"unavailable"->false;else->null},moq.toIntOrNull()))},modifier=Modifier.fillMaxWidth(),enabled=mill.isNotBlank()&&grain.isNotBlank()&&brand.isNotBlank()&&rupeesToPaise(rate)!=null){Text("Save quote")}
     quotes.take(40).forEach{ListItem(headlineContent={Text("${it.millName} • ${it.grain} / ${it.brand}")},supportingContent={Text("${paiseToRupees(it.ratePaisePerKg)} per kg • ${it.quotedOn} • valid to ${it.validUntil.ifBlank{"—"}}")})}
+}
+ 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LedgerEditor(parties: List<BusinessPartyEntity>, entries: List<BusinessLedgerEntryEntity>, allocations: List<ReceiptAllocationEntity>, payments: List<PaymentEntity>, orders: List<OrderEntity>, dao: BusinessDao) {
+    val scope = rememberCoroutineScope()
+    var partyId by remember { mutableStateOf("") }; var direction by remember { mutableStateOf("DEBIT") }; var amount by remember { mutableStateOf("") }; var category by remember { mutableStateOf("Sale") }; var note by remember { mutableStateOf("") }
+    var receiptId by remember { mutableStateOf<Long?>(null) }; var orderId by remember { mutableStateOf<Long?>(null) }; var allocationAmount by remember { mutableStateOf("") }
+    var partyMenu by remember { mutableStateOf(false) }; var receiptMenu by remember { mutableStateOf(false) }; var orderMenu by remember { mutableStateOf(false) }
+    val party = parties.firstOrNull { it.id == partyId }; val receipt = payments.firstOrNull { it.id == receiptId && it.partyType == "CUSTOMER_RECEIPT" }; val order = orders.firstOrNull { it.id == orderId }
+    val receiptRemaining = ((receipt?.amount ?: 0.0) * 100).toLong() - allocations.filter { it.paymentId == receiptId }.sumOf { it.amountPaise }
+    val directReceived = payments.filter { it.partyType == "CUSTOMER_RECEIPT" && it.orderId == orderId && allocations.none { a -> a.paymentId == it.id } }.sumOf { (it.amount * 100).toLong() }
+    val orderRemaining = (((order?.amount ?: 0.0) * 100).toLong() - directReceived - allocations.filter { it.orderId == orderId }.sumOf { it.amountPaise }).coerceAtLeast(0)
+    val balance = entries.filter { it.partyId == partyId }.sumOf { if (it.direction == "DEBIT") it.amountPaise else -it.amountPaise } + (party?.openingBalancePaise ?: 0L)
+    Text("Party ledger", style = MaterialTheme.typography.titleMedium)
+    ExposedDropdownMenuBox(expanded = partyMenu, onExpandedChange = { partyMenu = it }) {
+        OutlinedTextField(party?.name ?: "Select party", {}, readOnly = true, label = { Text("Party") }, modifier = Modifier.menuAnchor().fillMaxWidth())
+        ExposedDropdownMenu(expanded = partyMenu, onDismissRequest = { partyMenu = false }) { parties.forEach { item -> DropdownMenuItem(text = { Text(item.name + " • " + item.kind) }, onClick = { partyId = item.id; partyMenu = false }) } }
+    }
+    Text("Running balance: " + paiseToRupees(balance), style = MaterialTheme.typography.titleLarge)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(selected = direction == "DEBIT", onClick = { direction = "DEBIT" }, label = { Text("Debit (+)") })
+        FilterChip(selected = direction == "CREDIT", onClick = { direction = "CREDIT" }, label = { Text("Credit (−)") })
+    }
+    OutlinedTextField(category, { category = it }, label = { Text("Entry category") }, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(amount, { amount = it }, label = { Text("Amount (₹)") }, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(note, { note = it }, label = { Text("Reference / note") }, modifier = Modifier.fillMaxWidth())
+    Button(onClick = {
+        val p = rupeesToPaise(amount)
+        if (party != null && p != null && p > 0) {
+            val row = BusinessLedgerEntryEntity(UUID.randomUUID().toString(), party.id, party.name, party.kind, todayBusiness(), direction, p, category, note = note, createdAt = System.currentTimeMillis())
+            scope.launch {
+                dao.saveLedgerEntry(row)
+                val payload = JSONObject().put("id",row.id).put("partyId",row.partyId).put("partyName",row.partyName).put("partyKind",row.partyKind).put("entryDate",row.entryDate).put("direction",row.direction).put("amountPaise",row.amountPaise).put("category",row.category).put("note",row.note).put("createdAt",row.createdAt)
+                dao.queueSyncEvent("ledger",row.id,"UPSERT",payload.toString())
+                dao.saveAuditEvent(AuditEventEntity(UUID.randomUUID().toString(),"ledger",row.id,"UPSERT","Owner",System.currentTimeMillis(),afterJson=payload.toString()))
+            }
+            amount = ""; note = ""
+        }
+    }, modifier = Modifier.fillMaxWidth(), enabled = party != null && rupeesToPaise(amount)?.let { it > 0 } == true) { Text("Post ledger entry") }
+    entries.filter { it.partyId == partyId }.sortedByDescending { it.entryDate }.take(25).forEach { ListItem(headlineContent = { Text(it.direction + " • " + paiseToRupees(it.amountPaise)) }, supportingContent = { Text(it.entryDate + " • " + it.category + " • " + it.note) }) }
+    HorizontalDivider(Modifier.padding(vertical = 8.dp))
+    Text("Allocate a receipt across orders", style = MaterialTheme.typography.titleMedium)
+    ExposedDropdownMenuBox(expanded = receiptMenu, onExpandedChange = { receiptMenu = it }) {
+        OutlinedTextField(receipt?.let { "#" + it.id + " • " + it.partyName + " • " + money(it.amount) } ?: "Select receipt", {}, readOnly = true, label = { Text("Receipt") }, modifier = Modifier.menuAnchor().fillMaxWidth())
+        ExposedDropdownMenu(expanded = receiptMenu, onDismissRequest = { receiptMenu = false }) { payments.filter { it.partyType == "CUSTOMER_RECEIPT" }.forEach { item -> DropdownMenuItem(text = { Text("#" + item.id + " • " + item.partyName) }, onClick = { receiptId = item.id; receiptMenu = false }) } }
+    }
+    ExposedDropdownMenuBox(expanded = orderMenu, onExpandedChange = { orderMenu = it }) {
+        OutlinedTextField(order?.let { "#" + it.id + " • " + it.customer } ?: "Select target order", {}, readOnly = true, label = { Text("Order") }, modifier = Modifier.menuAnchor().fillMaxWidth())
+        ExposedDropdownMenu(expanded = orderMenu, onDismissRequest = { orderMenu = false }) { orders.forEach { item -> DropdownMenuItem(text = { Text("#" + item.id + " • " + item.customer) }, onClick = { orderId = item.id; orderMenu = false }) } }
+    }
+    Text("Receipt remaining " + paiseToRupees(receiptRemaining.coerceAtLeast(0)) + " • Order outstanding " + paiseToRupees(orderRemaining), style = MaterialTheme.typography.bodySmall)
+    OutlinedTextField(allocationAmount, { allocationAmount = it }, label = { Text("Allocate amount (₹)") }, modifier = Modifier.fillMaxWidth())
+    Button(onClick = {
+        val p = rupeesToPaise(allocationAmount)
+        if (receipt != null && order != null && p != null && p > 0 && p <= receiptRemaining && p <= orderRemaining) scope.launch {
+            val row = ReceiptAllocationEntity(UUID.randomUUID().toString(),receipt.id,order.id,p,System.currentTimeMillis())
+            dao.saveReceiptAllocations(listOf(row))
+            val payload = JSONObject().put("id",row.id).put("paymentId",row.paymentId).put("orderId",row.orderId).put("amountPaise",row.amountPaise).put("createdAt",row.createdAt)
+            dao.queueSyncEvent("receipt_allocation",row.id,"UPSERT",payload.toString())
+            dao.saveAuditEvent(AuditEventEntity(UUID.randomUUID().toString(),"receipt_allocation",row.id,"ALLOCATE","Owner",System.currentTimeMillis(),afterJson=payload.toString()))
+            allocationAmount = ""
+        }
+    }, modifier = Modifier.fillMaxWidth(), enabled = receipt != null && order != null && rupeesToPaise(allocationAmount)?.let { it > 0 && it <= receiptRemaining && it <= orderRemaining } == true) { Text("Save allocation") }
+    allocations.take(25).forEach { ListItem(headlineContent = { Text("Receipt #" + it.paymentId + " → Order #" + it.orderId) }, supportingContent = { Text(paiseToRupees(it.amountPaise)) }) }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DeliveryEditor(orders: List<OrderEntity>, orderDao: BrokerDao, businessDao: BusinessDao, onSaved: (String) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var orderId by remember { mutableStateOf<Long?>(null) }; var expanded by remember { mutableStateOf(false) }; var receiver by remember { mutableStateOf("") }; var received by remember { mutableStateOf("") }; var shortage by remember { mutableStateOf("0") }; var damaged by remember { mutableStateOf("0") }; var note by remember { mutableStateOf("") }
+    val order = orders.firstOrNull { it.id == orderId }
+    Text("Delivery confirmation", style = MaterialTheme.typography.titleMedium)
+    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
+        OutlinedTextField(order?.let { "#" + it.id + " • " + it.customer + " • " + it.bags + " bags" } ?: "Select order", {}, readOnly = true, label = { Text("Order") }, modifier = Modifier.menuAnchor().fillMaxWidth())
+        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) { orders.filter { !it.deliveryStatus.equals("Delivered", true) }.forEach { item -> DropdownMenuItem(text = { Text("#" + item.id + " • " + item.customer) }, onClick = { orderId = item.id; expanded = false }) } }
+    }
+    OutlinedTextField(receiver, { receiver = it }, label = { Text("Received by") }, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(received, { received = it }, label = { Text("Bags received") }, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(shortage, { shortage = it }, label = { Text("Bags short") }, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(damaged, { damaged = it }, label = { Text("Bags damaged") }, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(note, { note = it }, label = { Text("Acknowledgement / condition note") }, modifier = Modifier.fillMaxWidth())
+    Button(onClick = {
+        val ok = received.toIntOrNull(); val sh = shortage.toIntOrNull(); val dm = damaged.toIntOrNull()
+        if (order != null && receiver.isNotBlank() && ok != null && sh != null && dm != null && ok >= 0 && sh >= 0 && dm >= 0 && ok + sh + dm <= order.bags) scope.launch {
+            val row = DeliveryConfirmationEntity(UUID.randomUUID().toString(),order.id,receiver.trim(),todayBusiness(),ok,sh,dm,note=note,createdAt=System.currentTimeMillis())
+            businessDao.saveDeliveryConfirmation(row)
+            orderDao.updateOrder(order.copy(deliveryStatus=if (ok+sh+dm>=order.bags) "Delivered" else "Partially Delivered",lastUpdated=todayBusiness()))
+            val payload = JSONObject().put("id",row.id).put("orderId",row.orderId).put("receivedBy",row.receivedBy).put("deliveredDate",row.deliveredDate).put("bagsReceived",row.bagsReceived).put("bagsShort",row.bagsShort).put("bagsDamaged",row.bagsDamaged).put("note",row.note).put("createdAt",row.createdAt)
+            businessDao.queueSyncEvent("delivery",row.id,"UPSERT",payload.toString())
+            businessDao.saveAuditEvent(AuditEventEntity(UUID.randomUUID().toString(),"delivery",row.id,"CONFIRM","Owner",System.currentTimeMillis(),afterJson=payload.toString()))
+            onSaved("Delivery confirmation saved for order #" + order.id)
+        }
+    }, modifier = Modifier.fillMaxWidth(), enabled = order != null && receiver.isNotBlank() && received.toIntOrNull()?.let { it >= 0 } == true) { Text("Confirm delivery") }
+}
+
+@Composable
+private fun WhatsAppQueueEditor(messages: List<WhatsAppOutboxEntity>, dao: BusinessDao, onSaved: (String) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var phone by remember { mutableStateOf("") }; var template by remember { mutableStateOf("") }; var language by remember { mutableStateOf("en") }; var parameters by remember { mutableStateOf("") }; var optedIn by remember { mutableStateOf(false) }
+    Text("WhatsApp Business message queue", style = MaterialTheme.typography.titleMedium)
+    OutlinedTextField(phone, { phone = it }, label = { Text("Customer mobile (international format)") }, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(template, { template = it }, label = { Text("Approved Meta template name") }, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(language, { language = it }, label = { Text("Template language code") }, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(parameters, { parameters = it }, label = { Text("Template parameters (comma separated)") }, modifier = Modifier.fillMaxWidth())
+    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { Checkbox(checked = optedIn, onCheckedChange = { optedIn = it }); Text("Customer has opted in") }
+    Button(onClick = {
+        if (phone.isNotBlank() && template.isNotBlank() && optedIn) scope.launch {
+            val row = WhatsAppOutboxEntity(UUID.randomUUID().toString(),phone.trim(),template.trim(),language.trim(),JSONArray(parameters.split(",").map { it.trim() }).toString(),optInRecorded=true,createdAt=System.currentTimeMillis(),updatedAt=System.currentTimeMillis())
+            dao.saveWhatsAppMessage(row)
+            val payload = JSONObject().put("id",row.id).put("recipientPhone",row.recipientPhone).put("templateName",row.templateName).put("languageCode",row.languageCode).put("parametersJson",row.parametersJson).put("optInRecorded",true).put("status",row.status).put("createdAt",row.createdAt).put("updatedAt",row.updatedAt)
+            dao.queueSyncEvent("whatsapp_message",row.id,"UPSERT",payload.toString())
+            dao.saveAuditEvent(AuditEventEntity(UUID.randomUUID().toString(),"whatsapp_message",row.id,"QUEUE","Owner",System.currentTimeMillis(),afterJson=payload.toString()))
+            onSaved("Message queued; sending requires the secure Meta backend.")
+        }
+    }, modifier = Modifier.fillMaxWidth(), enabled = phone.isNotBlank() && template.isNotBlank() && optedIn) { Text("Queue WhatsApp template") }
+    messages.take(30).forEach { ListItem(headlineContent = { Text(it.templateName + " • " + it.recipientPhone) }, supportingContent = { Text(it.status + " • " + it.languageCode + " • " + it.lastError) }) }
 }
