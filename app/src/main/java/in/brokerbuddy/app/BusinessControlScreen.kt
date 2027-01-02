@@ -118,7 +118,23 @@ fun BusinessControlScreen(
                     BusinessMetricCard("Brokerage invoiced / received", paiseToRupees(brokeragePaise), Modifier.fillMaxWidth())
                     BusinessMetricCard("Contribution on purchase-linked orders", paiseToRupees(linkedContribution), Modifier.fillMaxWidth())
                     Text("Contribution is a provisional order-level estimate using customer sale value, linked mill purchase invoices, recorded brokerage and order-linked expenses. Unlinked costs, taxes, credit notes, shortages and unrecorded purchases are excluded; this is not statutory net profit.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("Quick status", style = MaterialTheme.typography.titleMedium)
+                    Text("Mill performance snapshot", style = MaterialTheme.typography.titleMedium)
+                    purchases.groupBy { it.millName }.toList().sortedByDescending { it.second.sumOf { row -> row.amountPaise } }.take(8).forEach { (mill, rows) ->
+                        val kg = rows.sumOf { it.bags * it.bagWeightKg }
+                        val purchaseValue = rows.sumOf { it.amountPaise }
+                        val paid = payments.filter { it.partyType == "MILL_PAYMENT" && it.partyName.equals(mill, true) }.sumOf { (it.amount * 100).toLong() }
+                        ListItem(headlineContent = { Text(mill + " • " + String.format(java.util.Locale.US, "%.2f MT", kg / 1000.0)) }, supportingContent = { Text("Purchases " + paiseToRupees(purchaseValue) + " • recorded payments " + paiseToRupees(paid) + " • estimated payable " + paiseToRupees((purchaseValue-paid).coerceAtLeast(0))) })
+                    }
+                    Text("Customer activity", style = MaterialTheme.typography.titleMedium)
+                    val currentMonth = LocalDate.now().withDayOfMonth(1)
+                    val recentStart = currentMonth.minusMonths(2)
+                    val previousStart = currentMonth.minusMonths(5)
+                    orders.groupBy { it.customer }.toList().sortedByDescending { it.second.size }.take(8).forEach { (customer, customerOrders) ->
+                        val recentBags = customerOrders.filter { runCatching { !LocalDate.parse(it.orderDate).isBefore(recentStart) }.getOrDefault(false) }.sumOf { it.bags }
+                        val previousBags = customerOrders.filter { runCatching { val d = LocalDate.parse(it.orderDate); !d.isBefore(previousStart) && d.isBefore(recentStart) }.getOrDefault(false) }.sumOf { it.bags }
+                        ListItem(headlineContent = { Text(customer) }, supportingContent = { Text("Previous 3 months: " + previousBags + " bags • Latest 3 months: " + recentBags + " bags") })
+                    }
+                                        Text("Quick status", style = MaterialTheme.typography.titleMedium)
                     Text("Offline sync queue: " + pendingSyncCount + " pending changes", style = MaterialTheme.typography.titleMedium)
                     val syncError = syncStates.firstOrNull { it.key == "last_sync_error" }?.value.orEmpty()
                     val conflictData = syncStates.firstOrNull { it.key == "conflicts" }?.value.orEmpty()
