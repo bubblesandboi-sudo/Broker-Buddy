@@ -491,6 +491,8 @@ fun BrokerApp(dao: BrokerDao, db: BrokerDb) {
     val ratePrefs = remember { context.getSharedPreferences("broker_rate_history", android.content.Context.MODE_PRIVATE) }
     val rateHistory = remember { mutableStateListOf<MillRateRecord>().apply { addAll(decodeRateHistory(ratePrefs.getString("history", "[]").orEmpty())) } }
     fun saveRateHistory() { ratePrefs.edit().putString("history", encodeRateHistory(rateHistory.toList())).apply() }
+    val hiddenRateMills = remember { mutableStateListOf<String>().apply { addAll(ratePrefs.getStringSet("hidden_mills", emptySet()).orEmpty()) } }
+    fun saveHiddenRateMills() { ratePrefs.edit().putStringSet("hidden_mills", hiddenRateMills.toSet()).apply() }
     val masterEntries = remember {
         mutableStateListOf<String>().apply { addAll(masterPrefs.getStringSet("entries", emptySet()).orEmpty()) }
     }
@@ -777,11 +779,22 @@ fun BrokerApp(dao: BrokerDao, db: BrokerDb) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 tabStateHolder.SaveableStateProvider(tab) {
                     when (tab) {
-                        0 -> Dashboard(periodOrders, periodPayments, knownMills, grainsByMill, availableBrandsByMillGrain, rateHistory.toList(), onSaveRate = { record ->
-                            rateHistory.removeAll { it.mill == record.mill && it.grain == record.grain && it.brand == record.brand && it.date == record.date }
-                            rateHistory.add(record)
-                            saveRateHistory()
-                        })
+                        0 -> Dashboard(periodOrders, periodPayments, knownMills.filterNot { it in hiddenRateMills }, grainsByMill, availableBrandsByMillGrain, rateHistory.toList(), hiddenRateMills.toList(),
+                            onSaveRate = { record ->
+                                rateHistory.removeAll { it.mill == record.mill && it.grain == record.grain && it.brand == record.brand && it.date == record.date }
+                                rateHistory.add(record)
+                                saveRateHistory()
+                            },
+                            onHideRateMill = { mill ->
+                                rateHistory.removeAll { it.mill == mill }
+                                if (mill !in hiddenRateMills) hiddenRateMills.add(mill)
+                                saveRateHistory()
+                                saveHiddenRateMills()
+                            },
+                            onRestoreRateMill = { mill ->
+                                hiddenRateMills.remove(mill)
+                                saveHiddenRateMills()
+                            })
                         1 -> OrdersScreen(
                             periodOrders,
                             receivedByOrder,
@@ -1032,7 +1045,7 @@ fun DateField(label: String, value: String, onValueChange: (String) -> Unit) {
     }
 }
 @Composable
-fun Dashboard(orders: List<OrderEntity>, payments: List<PaymentEntity>, mills: List<String>, grainsByMill: Map<String, List<String>>, brandsByMillGrain: Map<String, Map<String, List<String>>>, rateHistory: List<MillRateRecord>, onSaveRate: (MillRateRecord) -> Unit) {
+fun Dashboard(orders: List<OrderEntity>, payments: List<PaymentEntity>, mills: List<String>, grainsByMill: Map<String, List<String>>, brandsByMillGrain: Map<String, Map<String, List<String>>>, rateHistory: List<MillRateRecord>, hiddenRateMills: List<String>, onSaveRate: (MillRateRecord) -> Unit, onHideRateMill: (String) -> Unit, onRestoreRateMill: (String) -> Unit) {
     var selectedOverview by remember { mutableStateOf<String?>(null) }
     var showRates by remember { mutableStateOf(false) }
     val pending = remember(orders) { orders.filter { it.deliveryStatus == "Pending" } }
@@ -1072,7 +1085,7 @@ fun Dashboard(orders: List<OrderEntity>, payments: List<PaymentEntity>, mills: L
         Spacer(Modifier.height(12.dp))
     }
 
-    if (showRates) RatesDialog(mills, grainsByMill, brandsByMillGrain, rateHistory, onSaveRate, onDismiss = { showRates = false })
+    if (showRates) RatesDialog(mills, grainsByMill, brandsByMillGrain, rateHistory, hiddenRateMills, onSaveRate, onHideRateMill, onRestoreRateMill, onDismiss = { showRates = false })
 
     selectedOverview?.let { section ->
         val details: List<String> = when (section) {
@@ -1147,11 +1160,16 @@ private fun RatesDialog(
     grainsByMill: Map<String, List<String>>,
     brandsByMillGrain: Map<String, Map<String, List<String>>>,
     history: List<MillRateRecord>,
+    hiddenMills: List<String>,
     onSaveRate: (MillRateRecord) -> Unit,
+    onHideMill: (String) -> Unit,
+    onRestoreMill: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
     var selectedMill by remember(mills) { mutableStateOf(mills.firstOrNull().orEmpty()) }
     var millMenuExpanded by remember { mutableStateOf(false) }
+    var restoreMenuExpanded by remember { mutableStateOf(false) }
+    var confirmDeleteMill by remember { mutableStateOf(false) }
     val todayDate = today()
     val baselineDate = remember(todayDate) {
         val cal = Calendar.getInstance()
@@ -1170,10 +1188,31 @@ private fun RatesDialog(
             Column(Modifier.fillMaxWidth().heightIn(max = 560.dp).verticalScroll(rememberScrollState())) {
                 Text("Enter the current rate per kg for each mill, grain and brand. Previous entries are retained for the 2-week comparison.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(10.dp))
-                ExposedDropdownMenuBox(expanded = millMenuExpanded, onExpandedChange = { millMenuExpanded = it }) {
-                    OutlinedTextField(value = selectedMill, onValueChange = {}, readOnly = true, label = { Text("Mill") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = millMenuExpanded) }, modifier = Modifier.menuAnchor().fillMaxWidth())
-                    ExposedDropdownMenu(expanded = millMenuExpanded, onDismissRequest = { millMenuExpanded = false }) {
-                        mills.forEach { mill -> DropdownMenuItem(text = { Text(mill) }, onClick = { selectedMill = mill; millMenuExpanded = false }) }
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(Modifier.weight(1f)) {
+                        ExposedDropdownMenuBox(expanded = millMenuExpanded, onExpandedChange = { millMenuExpanded = it }) {
+                            OutlinedTextField(value = selectedMill, onValueChange = {}, readOnly = true, label = { Text("Mill") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = millMenuExpanded) }, modifier = Modifier.menuAnchor().fillMaxWidth())
+                            ExposedDropdownMenu(expanded = millMenuExpanded, onDismissRequest = { millMenuExpanded = false }) {
+                                mills.forEach { mill -> DropdownMenuItem(text = { Text(mill) }, onClick = { selectedMill = mill; millMenuExpanded = false }) }
+                            }
+                        }
+                    }
+                    IconButton(onClick = { confirmDeleteMill = true }, enabled = selectedMill.isNotBlank()) {
+                        Icon(Icons.Default.Delete, contentDescription = "Remove mill from rates", tint = MaterialTheme.colorScheme.error)
+                    }
+                }
+                if (hiddenMills.isNotEmpty()) {
+                    ExposedDropdownMenuBox(expanded = restoreMenuExpanded, onExpandedChange = { restoreMenuExpanded = it }) {
+                        TextButton(onClick = { restoreMenuExpanded = true }) { Text("Restore removed mill") }
+                        ExposedDropdownMenu(expanded = restoreMenuExpanded, onDismissRequest = { restoreMenuExpanded = false }) {
+                            hiddenMills.forEach { mill ->
+                                DropdownMenuItem(text = { Text(mill) }, onClick = {
+                                    onRestoreMill(mill)
+                                    selectedMill = mill
+                                    restoreMenuExpanded = false
+                                })
+                            }
+                        }
                     }
                 }
                 Text("Rate date: $todayDate", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
@@ -1212,6 +1251,22 @@ private fun RatesDialog(
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } }
     )
+    if (confirmDeleteMill) {
+        AlertDialog(
+            onDismissRequest = { confirmDeleteMill = false },
+            title = { Text("Remove $selectedMill from rates?") },
+            text = { Text("This removes its saved rate history and hides it from this Rates list. The mill's master-data entry and existing orders will not be deleted. You can restore it later from this popup.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    val removed = selectedMill
+                    onHideMill(removed)
+                    selectedMill = mills.firstOrNull { it != removed && it !in hiddenMills }.orEmpty()
+                    confirmDeleteMill = false
+                }) { Text("Remove") }
+            },
+            dismissButton = { TextButton(onClick = { confirmDeleteMill = false }) { Text("Cancel") } }
+        )
+    }
 }
 
 @Composable
