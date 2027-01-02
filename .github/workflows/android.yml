@@ -3,6 +3,8 @@ name: Android APK
 on:
   push:
     branches: [ main ]
+  pull_request:
+    branches: [ main ]
   workflow_dispatch:
 
 permissions:
@@ -30,6 +32,9 @@ jobs:
           test -s "$RUNNER_TEMP/broker-buddy-release.p12"
           echo "KEYSTORE_PATH=$RUNNER_TEMP/broker-buddy-release.p12" >> "$GITHUB_ENV"
 
+      - name: Validate PC sync server syntax
+        run: python -m py_compile server/broker_buddy_server.py
+
       - name: Build signed release APK
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -39,7 +44,7 @@ jobs:
           test -n "$KEYSTORE_PASSWORD" || { echo "KEYSTORE_PASSWORD is missing"; exit 1; }
           test -n "$KEY_ALIAS" || { echo "KEY_ALIAS is missing"; exit 1; }
           test -n "$KEY_PASSWORD" || { echo "KEY_PASSWORD is missing"; exit 1; }
-          gradle assembleRelease
+          gradle testDebugUnitTest assembleRelease
 
       - name: Upload release APK
         uses: actions/upload-artifact@v4

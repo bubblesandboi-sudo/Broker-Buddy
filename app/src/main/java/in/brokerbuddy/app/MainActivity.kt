@@ -101,32 +101,97 @@ interface BrokerDao {
     fun observeOrders(): kotlinx.coroutines.flow.Flow<List<OrderEntity>>
     @Query("SELECT * FROM orders WHERE id = :id")
     suspend fun getOrder(id: Long): OrderEntity?
-    @Insert suspend fun insertOrder(order: OrderEntity): Long
-    @Update suspend fun updateOrder(order: OrderEntity)
-    @Delete suspend fun deleteOrder(order: OrderEntity)
+
+    @Insert suspend fun insertOrderRaw(order: OrderEntity): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertOrderRemote(order: OrderEntity)
+    @Update suspend fun updateOrderRaw(order: OrderEntity)
+    @Delete suspend fun deleteOrderRaw(order: OrderEntity)
+    @Query("DELETE FROM orders WHERE id = :id") suspend fun deleteOrderRemote(id: Long)
+
+    @Transaction
+    suspend fun insertOrder(order: OrderEntity): Long {
+        val id = insertOrderRaw(order)
+        val row = order.copy(id = id)
+        queueSyncEvent("order", id.toString(), "UPSERT", JSONObject().put("id",id).put("orderDate",row.orderDate).put("customer",row.customer).put("grain",row.grain).put("brandMill",row.brandMill).put("bags",row.bags).put("bagKg",row.bagKg).put("ratePerKg",row.ratePerKg).put("deliveryStatus",row.deliveryStatus).put("notes",row.notes).put("lastUpdated",row.lastUpdated).put("millName",row.millName).put("brandName",row.brandName).put("brandDetails",row.brandDetails).toString())
+        return id
+    }
+    @Transaction
+    suspend fun updateOrder(order: OrderEntity) {
+        updateOrderRaw(order)
+        queueSyncEvent("order", order.id.toString(), "UPSERT", JSONObject().put("id",order.id).put("orderDate",order.orderDate).put("customer",order.customer).put("grain",order.grain).put("brandMill",order.brandMill).put("bags",order.bags).put("bagKg",order.bagKg).put("ratePerKg",order.ratePerKg).put("deliveryStatus",order.deliveryStatus).put("notes",order.notes).put("lastUpdated",order.lastUpdated).put("millName",order.millName).put("brandName",order.brandName).put("brandDetails",order.brandDetails).toString())
+    }
+    @Transaction
+    suspend fun deleteOrder(order: OrderEntity) {
+        deleteOrderRaw(order)
+        queueSyncEvent("order", order.id.toString(), "DELETE", JSONObject().put("id",order.id).toString())
+    }
+
     @Query("SELECT * FROM payments WHERE orderId = :orderId ORDER BY paymentDate DESC, id DESC")
     fun observePayments(orderId: Long): kotlinx.coroutines.flow.Flow<List<PaymentEntity>>
     @Query("SELECT * FROM payments ORDER BY paymentDate DESC, id DESC")
     fun observeAllPayments(): kotlinx.coroutines.flow.Flow<List<PaymentEntity>>
-    @Insert suspend fun insertPayment(payment: PaymentEntity)
+    @Insert suspend fun insertPaymentRaw(payment: PaymentEntity): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertPaymentRemote(payment: PaymentEntity)
+    @Query("DELETE FROM payments WHERE id = :id") suspend fun deletePaymentRemote(id: Long)
+    @Transaction
+    suspend fun insertPayment(payment: PaymentEntity) {
+        val id = insertPaymentRaw(payment)
+        queueSyncEvent("payment", id.toString(), "UPSERT", JSONObject().put("id",id).put("orderId",payment.orderId).put("partyType",payment.partyType).put("partyName",payment.partyName).put("amount",payment.amount).put("paymentDate",payment.paymentDate).put("method",payment.method).put("note",payment.note).put("proofUri",payment.proofUri).put("lastUpdated",payment.lastUpdated).toString())
+    }
+
     @Query("SELECT * FROM truck_dispatches ORDER BY dispatchDate DESC, id DESC")
     fun observeTruckDispatches(): kotlinx.coroutines.flow.Flow<List<TruckDispatchEntity>>
-    @Insert suspend fun insertTruckDispatch(dispatch: TruckDispatchEntity): Long
+    @Insert suspend fun insertTruckDispatchRaw(dispatch: TruckDispatchEntity): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertTruckDispatchRemote(dispatch: TruckDispatchEntity)
+    @Transaction
+    suspend fun insertTruckDispatch(dispatch: TruckDispatchEntity): Long {
+        val id = insertTruckDispatchRaw(dispatch)
+        queueSyncEvent("dispatch", id.toString(), "UPSERT", JSONObject().put("id",id).put("truckPlate",dispatch.truckPlate).put("driverPhone",dispatch.driverPhone).put("orderIds",dispatch.orderIds).put("dispatchDate",dispatch.dispatchDate).put("lastUpdated",dispatch.lastUpdated).toString())
+        return id
+    }
+
     @Query("DELETE FROM payments") suspend fun clearPayments()
     @Query("DELETE FROM truck_dispatches") suspend fun clearTruckDispatches()
     @Query("DELETE FROM orders") suspend fun clearOrders()
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertOrders(rows: List<OrderEntity>)
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertPayments(rows: List<PaymentEntity>)
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertTruckDispatches(rows: List<TruckDispatchEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertOrdersRaw(rows: List<OrderEntity>)
+    @Transaction
+    suspend fun insertOrders(rows: List<OrderEntity>) {
+        insertOrdersRaw(rows)
+        rows.forEach { row -> queueSyncEvent("order",row.id.toString(),"UPSERT",JSONObject().put("id",row.id).put("orderDate",row.orderDate).put("customer",row.customer).put("grain",row.grain).put("brandMill",row.brandMill).put("bags",row.bags).put("bagKg",row.bagKg).put("ratePerKg",row.ratePerKg).put("deliveryStatus",row.deliveryStatus).put("notes",row.notes).put("lastUpdated",row.lastUpdated).put("millName",row.millName).put("brandName",row.brandName).put("brandDetails",row.brandDetails).toString()) }
+    }
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertPaymentsRaw(rows: List<PaymentEntity>)
+    @Transaction
+    suspend fun insertPayments(rows: List<PaymentEntity>) {
+        insertPaymentsRaw(rows)
+        rows.forEach { row -> queueSyncEvent("payment",row.id.toString(),"UPSERT",JSONObject().put("id",row.id).put("orderId",row.orderId).put("partyType",row.partyType).put("partyName",row.partyName).put("amount",row.amount).put("paymentDate",row.paymentDate).put("method",row.method).put("note",row.note).put("proofUri",row.proofUri).put("lastUpdated",row.lastUpdated).toString()) }
+    }
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertTruckDispatchesRaw(rows: List<TruckDispatchEntity>)
+    @Transaction
+    suspend fun insertTruckDispatches(rows: List<TruckDispatchEntity>) {
+        insertTruckDispatchesRaw(rows)
+        rows.forEach { row -> queueSyncEvent("dispatch",row.id.toString(),"UPSERT",JSONObject().put("id",row.id).put("truckPlate",row.truckPlate).put("driverPhone",row.driverPhone).put("orderIds",row.orderIds).put("dispatchDate",row.dispatchDate).put("lastUpdated",row.lastUpdated).toString()) }
+    }
+
     @Query("SELECT COALESCE(SUM(amount),0) FROM payments WHERE orderId=:id AND partyType='CUSTOMER_RECEIPT'")
     suspend fun received(id: Long): Double
     @Query("SELECT COALESCE(SUM(amount),0) FROM payments WHERE orderId=:id AND partyType='MILL_PAYMENT'")
     suspend fun paidToMill(id: Long): Double
-}
 
-@Database(entities = [OrderEntity::class, PaymentEntity::class, TruckDispatchEntity::class], version = 6, exportSchema = false)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertSyncOutbox(row: SyncOutboxEntity)
+    @Query("DELETE FROM sync_outbox WHERE entityType=:type AND entityId=:id") suspend fun clearPendingForEntity(type: String, id: String)
+    @Query("SELECT value FROM sync_state WHERE key=:key LIMIT 1") suspend fun getSyncStateValue(key: String): String?
+    @Transaction
+    suspend fun queueSyncEvent(type: String, id: String, operation: String, payload: String) {
+        val base = getSyncStateValue("serverVersion:$type:$id")?.toLongOrNull() ?: 0L
+        clearPendingForEntity(type,id)
+        insertSyncOutbox(SyncOutboxEntity(UUID.randomUUID().toString(),type,id,operation,payload,base,System.currentTimeMillis()))
+    }
+}
+@Database(entities = [OrderEntity::class, PaymentEntity::class, TruckDispatchEntity::class, BusinessPartyEntity::class, BusinessLedgerEntryEntity::class, PurchaseInvoiceEntity::class, BrokerageRecordEntity::class, BusinessExpenseEntity::class, VehicleProfileEntity::class, DispatchAllocationEntity::class, DeliveryConfirmationEntity::class, ReceiptAllocationEntity::class, MillRateQuoteEntity::class, AuditEventEntity::class, WhatsAppOutboxEntity::class, SyncOutboxEntity::class, SyncStateEntity::class, EmployeeEntity::class], version = 8, exportSchema = false)
 abstract class BrokerDb : RoomDatabase() {
     abstract fun dao(): BrokerDao
+    abstract fun businessDao(): BusinessDao
     companion object {
         private val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
             override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
@@ -158,7 +223,7 @@ abstract class BrokerDb : RoomDatabase() {
         }
         @Volatile private var INSTANCE: BrokerDb? = null
         fun get(context: android.content.Context) = INSTANCE ?: synchronized(this) {
-            INSTANCE ?: Room.databaseBuilder(context.applicationContext, BrokerDb::class.java, "grain_broker.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).build().also { INSTANCE = it }
+            INSTANCE ?: Room.databaseBuilder(context.applicationContext, BrokerDb::class.java, "grain_broker.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).fallbackToDestructiveMigration().build().also { INSTANCE = it }
         }
     }
 }
@@ -471,20 +536,23 @@ private val LocalMarathiUi = androidx.compose.runtime.staticCompositionLocalOf {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        BrokerSyncScheduler.schedule(this)
+        BrokerSyncScheduler.runNow(this)
         val db = BrokerDb.get(this)
         val dao = db.dao()
-        setContent { BrokerApp(dao, db) }
+        setContent { BrokerApp(dao, db, db.businessDao()) }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BrokerApp(dao: BrokerDao, db: BrokerDb) {
+fun BrokerApp(dao: BrokerDao, db: BrokerDb, businessDao: BusinessDao) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val orders by dao.observeOrders().collectAsState(initial = emptyList())
     val allPayments by dao.observeAllPayments().collectAsState(initial = emptyList())
     var tab by remember { mutableStateOf(0) }
+    var showBusinessControl by rememberSaveable { mutableStateOf(false) }
     val tabStateHolder = rememberSaveableStateHolder()
     var periodPreset by remember { mutableStateOf("All time") }
     var customStart by remember { mutableStateOf(today()) }
@@ -498,6 +566,8 @@ fun BrokerApp(dao: BrokerDao, db: BrokerDb) {
     var whatsappBackendUrl by remember { mutableStateOf(settingsPrefs.getString("whatsapp_backend_url", "").orEmpty()) }
     var whatsappPhoneNumberId by remember { mutableStateOf(settingsPrefs.getString("whatsapp_phone_number_id", "").orEmpty()) }
     var whatsappBusinessId by remember { mutableStateOf(settingsPrefs.getString("whatsapp_business_id", "").orEmpty()) }
+    var syncServerUrl by remember { mutableStateOf(context.getSharedPreferences("broker_sync", android.content.Context.MODE_PRIVATE).getString("server_url", "").orEmpty()) }
+    var syncToken by remember { mutableStateOf(SyncSecrets.readToken(context)) }
     val suggestionPrefs = remember { context.getSharedPreferences("broker_suggestions", android.content.Context.MODE_PRIVATE) }
     val masterPrefs = remember { context.getSharedPreferences("broker_master_data", android.content.Context.MODE_PRIVATE) }
     val ratePrefs = remember { context.getSharedPreferences("broker_rate_history", android.content.Context.MODE_PRIVATE) }
@@ -871,7 +941,7 @@ fun BrokerApp(dao: BrokerDao, db: BrokerDb) {
                         )
                         2 -> PaymentsScreen(periodOrders, periodPayments)
                         3 -> MillScreen(periodOrders, dao, rangeStart, rangeEnd, onAddForMill = { mill -> selectedMillForEntry = mill; showAdd = true })
-                        4 -> MoreScreen(
+                        4 -> when { showBusinessControl -> BusinessControlScreen(businessDao, dao, orders, allPayments) { showBusinessControl = false }; else -> MoreScreen(
                             marathi = marathi,
                             darkMode = darkMode,
                             onLanguageChange = { enabled ->
@@ -896,8 +966,19 @@ fun BrokerApp(dao: BrokerDao, db: BrokerDb) {
                             onWhatsappBusinessIdChange = { whatsappBusinessId = it },
                             onSaveWhatsappConfig = {
                                 settingsPrefs.edit().putString("whatsapp_backend_url", whatsappBackendUrl.trim()).putString("whatsapp_phone_number_id", whatsappPhoneNumberId.trim()).putString("whatsapp_business_id", whatsappBusinessId.trim()).apply()
+                            },
+                            onOpenBusinessControl = { showBusinessControl = true },
+                            syncServerUrl = syncServerUrl,
+                            onSyncServerUrlChange = { syncServerUrl = it },
+                            syncToken = syncToken,
+                            onSyncTokenChange = { syncToken = it },
+                            onSaveSyncConfig = {
+                                context.getSharedPreferences("broker_sync", android.content.Context.MODE_PRIVATE).edit().putString("server_url", syncServerUrl.trim()).apply()
+                                SyncSecrets.saveToken(context, syncToken.trim())
+                                BrokerSyncScheduler.runNow(context)
                             }
                         )
+                        }
                     }
                 }
             }
@@ -2230,7 +2311,11 @@ fun MoreScreen(
     whatsappBackendUrl: String, onWhatsappBackendUrlChange: (String) -> Unit,
     whatsappPhoneNumberId: String, onWhatsappPhoneNumberIdChange: (String) -> Unit,
     whatsappBusinessId: String, onWhatsappBusinessIdChange: (String) -> Unit,
-    onSaveWhatsappConfig: () -> Unit
+    onSaveWhatsappConfig: () -> Unit,
+    onOpenBusinessControl: () -> Unit,
+    syncServerUrl: String, onSyncServerUrlChange: (String) -> Unit,
+    syncToken: String, onSyncTokenChange: (String) -> Unit,
+    onSaveSyncConfig: () -> Unit
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text("Settings", style = MaterialTheme.typography.headlineSmall)
@@ -2262,6 +2347,17 @@ fun MoreScreen(
                 OutlinedTextField(whatsappBusinessId, onWhatsappBusinessIdChange, label = { Text("WhatsApp Business Account ID") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                 Text("Status: Configuration only. Automatic sending remains inactive until a secure backend is deployed and connected.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
                 Button(onClick = onSaveWhatsappConfig, modifier = Modifier.fillMaxWidth()) { Text("Save WhatsApp configuration") }
+            }
+        }
+        OutlinedButton(onClick = onOpenBusinessControl, modifier = Modifier.fillMaxWidth()) { Text("WhatsApp message queue") }
+        ElevatedCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Central PC synchronisation", style = MaterialTheme.typography.titleMedium)
+                Text("The app remains usable offline. When this HTTPS server is reachable, queued changes are synchronised in the background. Configure the PC server URL and shared device token.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(syncServerUrl, onSyncServerUrlChange, label = { Text("PC server HTTPS URL") }, placeholder = { Text("https://192.168.1.10:8765") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(syncToken, onSyncTokenChange, label = { Text("Sync access token") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                Text("Token is encrypted with Android Keystore on this device. Do not expose the server directly to the public internet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Button(onClick = onSaveSyncConfig, modifier = Modifier.fillMaxWidth()) { Text("Save and synchronise") }
             }
         }
         Text("Business records and names are kept exactly as entered. Only interface labels are translated.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

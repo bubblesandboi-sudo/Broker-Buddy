@@ -1,44 +1,48 @@
 # Broker Buddy
 
-A clean, offline-first Android application for grain brokerage operations.
+Android app for grain-brokerage order handling, customer and mill coordination, payments, dispatch tracking, WhatsApp messaging and offline synchronisation with a central PC.
 
-## Product direction
+## Core app
 
-Broker Buddy starts as a standalone Android app using Room as its local database. It is deliberately structured for a future **local PC server** that will become the shared source of truth for multiple employee devices. No cloud provider is required.
+- Record and manage customer orders, grain, brands, mills, bag quantities and rates.
+- Track customer receipts and mill payments against orders.
+- Review pending orders and mill-wise pending quantities.
+- Manage mill and truck dispatch workflows.
+- Keep the existing English / Marathi interface, light / dark themes and data export tools.
+- The phone remains usable when the central PC is offline or unreachable.
 
-## Architecture rules
+The app deliberately keeps the day-to-day brokerage workflow focused. The separate business-intelligence dashboard and the accounts, purchase-invoice and expense screens have been removed from the user interface.
 
-- Compose UI must call repository interfaces, never Room DAOs directly.
-- Room is the first storage implementation; a PC-synchronised implementation will be introduced behind the same repository contracts.
-- Every business record uses a stable UUID string rather than an auto-incrementing integer.
-- Mutable records carry `createdAt`, `updatedAt`, and (where relevant) `deletedAt` fields.
-- The `sync_outbox` table is reserved from the first schema so offline mutations can later be replayed to the PC server.
-- Pending mill tonnage and truck planning must include **only orders whose status is PENDING**. A DISPATCHED order means the truck has left the mill and must not be counted as pending.
-- Currency is stored as integer paise to avoid floating-point rounding errors.
-- Grain, brand and mill relationships are scoped: brand suggestions are keyed by mill + grain, not globally.
-- Business data is never translated. Only interface labels are localised.
+## WhatsApp Business
 
-## Initial feature map
+- WhatsApp Business API configuration is available from the More tab.
+- A focused WhatsApp workspace lets the operator queue approved Meta template messages.
+- A message is queued only after explicit customer opt-in is recorded.
+- Message queue changes synchronise to the PC backend.
+- The PC backend sends templates through Meta's WhatsApp Cloud API and receives delivery/read/failure status webhooks.
 
-- Overview dashboard
-- Orders with multiple grain/brand lines per order
-- Customer payments and outstanding balances
-- Mills and mill-scoped master data
-- Pending-only truck planning and dispatch register
-- Master-data management
-- English / Marathi interface
-- Light / dark themes
-- JSON backup and restore
-- Date-range reports and statistics
+Actual sending requires a deployed HTTPS backend, valid Meta credentials, approved templates, a configured webhook and real-number testing. Keep Meta access tokens on the PC server; do not place them in the Android app.
 
-## Future PC server
+## Offline PC synchronisation
 
-The planned server is a local-network service hosted on the broker's PC. It will provide employee authentication, role-based permissions, central persistence, audit history, sync APIs and scheduled backups. Android devices will keep working offline and use the outbox to submit changes after reconnecting. The server will use record IDs and version metadata to detect concurrent edits instead of silently overwriting data.
+- Android stores business data locally using Room and remains usable without the PC.
+- WorkManager retries synchronisation when a network connection is available.
+- Local changes are queued and synchronised when the PC server becomes reachable.
+- The PC service stores versioned records and an append-only event feed.
+- Stale edits are detected as conflicts instead of silently overwriting the server copy.
+- The Android sync token is encrypted with Android Keystore.
+
+The PC service is in `server/broker_buddy_server.py`. It is a sync/API service, not a desktop management application. See [server/README.md](server/README.md) for setup, HTTPS reverse-proxy requirements and WhatsApp environment variables.
+
+## Development notes
+
+- Database schema version 8 uses a destructive migration fallback from older test schemas. Installing this development build can clear local test data.
+- The sync protocol currently supports the existing order, payment and dispatch records, as well as WhatsApp queue/status records. Some previously prototyped business record types remain in the internal schema/protocol but are no longer exposed as app screens.
+- Legacy order, payment and dispatch IDs are local auto-incrementing integers, not globally collision-proof across multiple phones. Do not enable concurrent production writes from multiple devices until stable cross-device ID mapping is implemented and tested.
+- Conflict detection exists, but an owner-facing conflict-resolution workflow is not yet implemented.
+- Full backup/restore coverage, automatic scheduled backups, physical-device QA and multi-device offline/conflict testing remain outstanding.
+- Employee login and role-based permissions are not implemented.
 
 ## Build
 
-The GitHub Actions workflow builds `app-debug.apk` on pushes to `main` and manual workflow dispatches.
-
-## Current development status
-
-This is the clean foundation stage. Navigation, the Room schema, indexes, offline-sync outbox, settings controls and CI workflow are present. The full business workflows are being implemented in stages; placeholder screens are not yet production features.
+GitHub Actions runs the Android build and server syntax validation. Check the latest workflow run for the current result.
