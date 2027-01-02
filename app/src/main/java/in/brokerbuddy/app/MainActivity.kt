@@ -36,6 +36,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 @Entity(tableName = "orders")
+data class CustomerProfile(val phone: String = "", val gstin: String = "", val fssai: String = "", val pan: String = "", val address: String = "")
+data class OrderWhatsAppPrompt(val order: OrderEntity, val customerPhone: String, val millPhone: String)
+
 data class OrderEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val orderDate: String,
@@ -494,6 +497,18 @@ fun BrokerApp(dao: BrokerDao, db: BrokerDb) {
     val hiddenRateMills = remember { mutableStateListOf<String>().apply { addAll(ratePrefs.getStringSet("hidden_mills", emptySet()).orEmpty()) } }
     fun saveHiddenRateMills() { ratePrefs.edit().putStringSet("hidden_mills", hiddenRateMills.toSet()).apply() }
     val contactPrefs = remember { context.getSharedPreferences("broker_contacts", android.content.Context.MODE_PRIVATE) }
+    val customerProfilePrefs = remember { context.getSharedPreferences("broker_customer_profiles", android.content.Context.MODE_PRIVATE) }
+    val customerProfiles = remember {
+        mutableStateMapOf<String, CustomerProfile>().apply {
+            try {
+                val json = JSONObject(customerProfilePrefs.getString("profiles", "{}").orEmpty())
+                json.keys().forEach { key ->
+                    val item = json.optJSONObject(key) ?: return@forEach
+                    put(key, CustomerProfile(item.optString("phone"), item.optString("gstin"), item.optString("fssai"), item.optString("pan"), item.optString("address")))
+                }
+            } catch (_: Exception) { }
+        }
+    }
     val contactNumbers = remember {
         mutableStateMapOf<String, String>().apply {
             try {
@@ -509,6 +524,16 @@ fun BrokerApp(dao: BrokerDao, db: BrokerDb) {
         val json = JSONObject()
         contactNumbers.forEach { (k, v) -> json.put(k, v) }
         contactPrefs.edit().putString("numbers", json.toString()).apply()
+    }
+    fun saveCustomerProfile(name: String, profile: CustomerProfile) {
+        val key = name.trim()
+        customerProfiles[key] = profile
+        val json = JSONObject()
+        customerProfiles.forEach { (k, v) ->
+            json.put(k, JSONObject().put("phone", v.phone).put("gstin", v.gstin).put("fssai", v.fssai).put("pan", v.pan).put("address", v.address))
+        }
+        customerProfilePrefs.edit().putString("profiles", json.toString()).apply()
+        saveContact("Customer", key, profile.phone)
     }
     val masterEntries = remember {
         mutableStateListOf<String>().apply { addAll(masterPrefs.getStringSet("entries", emptySet()).orEmpty()) }
@@ -886,6 +911,8 @@ fun BrokerApp(dao: BrokerDao, db: BrokerDb) {
             onRemove = ::removeMasterEntry,
             contactNumbers = contactNumbers.toMap(),
             onSaveContact = ::saveContact,
+            customerProfiles = customerProfiles.toMap(),
+            onSaveCustomerProfile = ::saveCustomerProfile,
             onDismiss = { showMasterData = false }
         )
     }
@@ -1519,6 +1546,8 @@ fun MasterDataDialog(
     onRemove: (String) -> Unit,
     contactNumbers: Map<String, String>,
     onSaveContact: (String, String, String) -> Unit,
+    customerProfiles: Map<String, CustomerProfile>,
+    onSaveCustomerProfile: (String, CustomerProfile) -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -1533,6 +1562,7 @@ fun MasterDataDialog(
     var grainValue by remember { mutableStateOf("") }
     var value by remember { mutableStateOf("") }
     var editingContactFor by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var editingCustomerProfileFor by remember { mutableStateOf<String?>(null) }
     var contactInput by remember { mutableStateOf("") }
     val categories = listOf("Customer", "Mill", "Grain", "Brand + grain")
     val storageCategory = if (category == "Brand + grain") "Brand" else category
@@ -1604,6 +1634,16 @@ fun MasterDataDialog(
                                 if (category == "Brand + grain") Text("Mill: $selectedMill • Grain: $scopeGrain")
                                 if (storageCategory == "Customer" || storageCategory == "Mill") {
                                     Text(if (savedPhone.isBlank()) "No phone number saved" else savedPhone)
+                                    if (storageCategory == "Customer") {
+                                        val profile = customerProfiles[name]
+                                        val identifiers = listOfNotNull(
+                                            profile?.gstin?.takeIf { it.isNotBlank() }?.let { "GSTIN: $it" },
+                                            profile?.fssai?.takeIf { it.isNotBlank() }?.let { "FSSAI: $it" },
+                                            profile?.pan?.takeIf { it.isNotBlank() }?.let { "PAN: $it" }
+                                        )
+                                        if (identifiers.isNotEmpty()) Text(identifiers.joinToString(" • "))
+                                        if (!profile?.address.isNullOrBlank()) Text(profile?.address.orEmpty(), maxLines = 2)
+                                    }
                                 }
                             }
                         },
@@ -1616,10 +1656,14 @@ fun MasterDataDialog(
                                         }
                                     }
                                     IconButton(onClick = {
-                                        editingContactFor = storageCategory to name
-                                        contactInput = savedPhone
+                                        if (storageCategory == "Customer") editingCustomerProfileFor = name
+                                        else {
+                                            editingContactFor = storageCategory to name
+                                            contactInput = savedPhone
+                                        }
                                     }) {
-                                        Icon(Icons.Default.Phone, contentDescription = "Edit phone number for $name")
+                                        Icon(if (storageCategory == "Customer") Icons.Default.Badge else Icons.Default.Phone,
+                                            contentDescription = "Edit contact details for $name")
                                     }
                                 }
                                 IconButton(onClick = { onRemove(entry) }) {
@@ -1633,6 +1677,34 @@ fun MasterDataDialog(
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } }
     )
+    editingCustomerProfileFor?.let { name ->
+        val existing = customerProfiles[name] ?: CustomerProfile(phone = contactNumbers["Customer|$name"].orEmpty())
+        var phone by remember(name) { mutableStateOf(existing.phone) }
+        var gstin by remember(name) { mutableStateOf(existing.gstin) }
+        var fssai by remember(name) { mutableStateOf(existing.fssai) }
+        var pan by remember(name) { mutableStateOf(existing.pan) }
+        var address by remember(name) { mutableStateOf(existing.address) }
+        AlertDialog(
+            onDismissRequest = { editingCustomerProfileFor = null },
+            title = { Text("Customer details • $name") },
+            text = {
+                Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
+                    OutlinedTextField(phone, { phone = it.filter { ch -> ch.isDigit() || ch == '+' || ch == ' ' || ch == '-' } }, label = { Text("Phone number") }, placeholder = { Text("+91 98765 43210") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(gstin, { gstin = it.uppercase(Locale.ROOT) }, label = { Text("GSTIN") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(fssai, { fssai = it }, label = { Text("FSSAI licence / registration number") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(pan, { pan = it.uppercase(Locale.ROOT) }, label = { Text("PAN") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(address, { address = it }, label = { Text("Customer address") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onSaveCustomerProfile(name, CustomerProfile(phone.trim(), gstin.trim(), fssai.trim(), pan.trim(), address.trim()))
+                    editingCustomerProfileFor = null
+                }) { Text("Save details") }
+            },
+            dismissButton = { TextButton(onClick = { editingCustomerProfileFor = null }) { Text("Cancel") } }
+        )
+    }
     editingContactFor?.let { (type, name) ->
         AlertDialog(
             onDismissRequest = { editingContactFor = null },
