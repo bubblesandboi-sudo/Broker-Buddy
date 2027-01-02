@@ -1,66 +1,55 @@
 # Broker Buddy
 
-A clean, offline-first Android application for grain brokerage operations.
+Android application for grain brokerage operations, with an offline-first local database and a central-PC synchronisation service.
 
-## Product direction
+## Current architecture
 
-Broker Buddy starts as a standalone Android app using Room as its local database. It is deliberately structured for a future **local PC server** that will become the shared source of truth for multiple employee devices. No cloud provider is required.
+- Android uses Jetpack Compose and Room. The phone remains usable without the PC.
+- Room schema version 8 includes order, payment, dispatch and the new business-accounting/operations tables.
+- The version 8 database intentionally uses destructive migration from older test schemas. Installing this development build can clear local test data.
+- Existing order and payment screens still use legacy rupee-valued `Double` fields. New purchase, expense, party ledger and brokerage tables use integer paise. A full money-type unification remains a follow-up task.
+- Main order, payment and dispatch writes enqueue full JSON events transactionally through the Room DAO.
+- Business records have a local sync outbox, audit entries and optimistic server version tracking.
+- The PC sync service stores versioned entity records and an append-only event feed. Stale edits are reported as conflicts instead of silently replacing the server copy.
+- Android WorkManager attempts sync on connected networks, and keeps working locally when the PC is unavailable.
+- Sync access tokens are encrypted with Android Keystore.
+- Only pending / partially dispatched quantities are used by the new partial-dispatch planner. Dispatched orders are not counted as pending mill tonnage.
 
-## Architecture rules
+## Implemented business screens
 
-- Compose UI must call repository interfaces, never Room DAOs directly.
-- Room is the first storage implementation; a PC-synchronised implementation will be introduced behind the same repository contracts.
-- Every business record uses a stable UUID string rather than an auto-incrementing integer.
-- Mutable records carry `createdAt`, `updatedAt`, and (where relevant) `deletedAt` fields.
-- The `sync_outbox` table is reserved from the first schema so offline mutations can later be replayed to the PC server.
-- Pending mill tonnage and truck planning must include **only orders whose status is PENDING**. A DISPATCHED order means the truck has left the mill and must not be counted as pending.
-- Currency is stored as integer paise to avoid floating-point rounding errors.
-- Grain, brand and mill relationships are scoped: brand suggestions are keyed by mill + grain, not globally.
-- Business data is never translated. Only interface labels are localised.
-
-## Initial feature map
-
-- Overview dashboard
-- Orders with multiple grain/brand lines per order
-- Customer payments and outstanding balances
-- Mills and mill-scoped master data
-- Pending-only truck planning and dispatch register
-- Master-data management
-- English / Marathi interface
-- Light / dark themes
-- JSON backup and restore
-- Date-range reports and statistics
-
-## Future PC server
-
-The planned server is a local-network service hosted on the broker's PC. It will provide employee authentication, role-based permissions, central persistence, audit history, sync APIs and scheduled backups. Android devices will keep working offline and use the outbox to submit changes after reconnecting. The server will use record IDs and version metadata to detect concurrent edits instead of silently overwriting data.
-
-## Build
-
-The GitHub Actions workflow builds `app-debug.apk` on pushes to `main` and manual workflow dispatches.
-
-## Current development status
-
-This is the clean foundation stage. Navigation, the Room schema, indexes, offline-sync outbox, settings controls and CI workflow are present. The full business workflows are being implemented in stages; placeholder screens are not yet production features.
-
-
-## Business operations foundation (January 2027)
-
-A first business-logic layer has been added under `app/src/main/java/in/brokerbuddy/app/business`:
-
-- Integer-paise money type and debit/credit ledger primitives.
-- Customer receivables ageing buckets (0–7, 8–15, 16–30, 31–60 and 60+ days).
-- Validation for allocating one receipt across multiple orders without over-allocation.
+- Business intelligence: sales, receipts, receivables, recorded mill purchases/payments, expenses, brokerage and contribution on orders with linked purchase invoices.
+- Party records for customers, mills and transporters, including credit limit and payment terms.
+- Mill purchase invoices and supplier payable estimates.
+- Operating expenses with category, date, payee, payment method and reference.
+- Vehicle profiles with payload limits and driver details.
+- Partial dispatch allocation, with remaining order quantity retained.
+- Mill quote register with validity, stock and minimum-order details.
 - Brokerage calculations by bag, quintal, tonne, percentage or manual amount.
-- Order contribution model that separates sales, mill purchase, brokerage and direct costs.
-- Partial-dispatch remaining-quantity and vehicle payload calculations.
-- Pending-only mill tonnage calculation; dispatched and delivered quantities are excluded.
-- Mill quote comparison, customer activity trend, credit-limit assessment and cash-flow forecast primitives.
-- Audit-event model for recording who changed what, when and why.
-- Unit tests for the accounting and dispatch calculation rules.
+- Party ledger entries and receipt allocation across multiple orders.
+- Delivery confirmation with received, short and damaged bag quantities.
+- WhatsApp template-message queue with explicit customer opt-in.
+- Audit trail for the new business record operations.
+- English / Marathi UI, light / dark themes, existing order/payment workflows and current exports.
 
-The More tab now exposes a business-intelligence screen using existing records. It reports recorded sales, receipts, customer receivables, recorded mill payments, order statuses, tonnage and customer/mill summaries. It explicitly does not claim that sales turnover is profit.
+## PC sync server
 
-### Important implementation boundary
+The server is in `server/broker_buddy_server.py` and uses Python 3.10+ standard library plus SQLite.
 
-This is not yet the completed end-to-end rollout. The existing production UI still uses the legacy Room schema and Double-based amounts; the newer UUID/paise schema is not yet the active database. The new business engine is a tested domain foundation, not a live replacement for the existing accounting screens. Employee authentication, persistent customer/mill ledgers, payment allocation UI, audit persistence, supplier purchase invoices, expenses, brokerage entry, partial dispatch UI, delivery confirmation, automated backups, WhatsApp API transport/webhooks and PC sync still require integration and server implementation. No automatic WhatsApp sending or PC synchronisation is claimed as active.
+See [server/README.md](server/README.md) for setup, HTTPS reverse-proxy requirements, sync protocol and WhatsApp Cloud API environment variables.
+
+The Android sync client currently supports orders, payments, dispatches, parties, purchase invoices, expenses, vehicles, mill quotes, brokerage, ledger entries, receipt allocations, delivery confirmations and WhatsApp message/status records.
+
+## Important boundaries before live business use
+
+- Employee records exist in the schema, but employee login and enforced role-based permissions are not yet implemented. Do not use this build as a staff access-control system.
+- The PC service is an event/version store; it does not yet provide a full desktop accounting UI.
+- Conflicts are detected and surfaced, but an owner-facing conflict-resolution workflow is still required.
+- The current JSON backup/restore flow has not yet been expanded to include every new business table, audit event, sync state and WhatsApp record.
+- Automatic scheduled backups and full restore verification are still required.
+- Customer ageing, mill performance and retention analytics have calculation foundations but need complete UI/reporting.
+- WhatsApp Cloud API sending requires valid Meta credentials, approved templates, customer opt-in and a publicly reachable HTTPS webhook. The app must be tested against a real Meta test number before production use.
+- No end-to-end multi-device conflict test or physical-device QA is claimed until those tests are run.
+
+## Build and tests
+
+GitHub Actions validates the Python server syntax, runs Android unit tests and builds the signed release APK. See the Actions run attached to the current pull request for the latest result.
