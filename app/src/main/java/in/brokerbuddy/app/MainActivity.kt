@@ -2194,7 +2194,7 @@ fun PaymentsScreen(orders: List<OrderEntity>, entries: List<PaymentEntity>) {
                 val order = ordersById[payment.orderId]
                 ListItem(
                     headlineContent = { Text("Payment • ${money(payment.amount)}") },
-                    supportingContent = { Text("${order?.customer ?: payment.partyName} • ${payment.paymentDate} • ${payment.method}\nLast updated: ${payment.lastUpdated}") }
+                    supportingContent = { Text("${order?.customer ?: payment.partyName} • ${payment.paymentDate} • ${payment.method}\nLast updated: ${payment.lastUpdated}") },
                     trailingContent = {
                         if (payment.proofUri.isNotBlank()) {
                             IconButton(onClick = {
