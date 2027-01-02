@@ -1733,7 +1733,7 @@ fun MasterDataDialog(
             onDismissRequest = { editingCustomerProfileFor = null },
             title = { Text("Customer details • $name") },
             text = {
-                Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
+                Column(Modifier.heightIn(max = 680.dp).verticalScroll(rememberScrollState())) {
                     OutlinedTextField(phone, { phone = it.filter { ch -> ch.isDigit() || ch == '+' || ch == ' ' || ch == '-' } }, label = { Text("Phone number") }, placeholder = { Text("+91 98765 43210") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                     OutlinedTextField(gstin, { gstin = it.uppercase(Locale.ROOT) }, label = { Text("GSTIN") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                     OutlinedTextField(fssai, { fssai = it }, label = { Text("FSSAI licence / registration number") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
@@ -1907,7 +1907,7 @@ fun OrderDetailDialog(order: OrderEntity, dao: BrokerDao, onDismiss: () -> Unit,
     val received = payments.filter { it.partyType == "CUSTOMER_RECEIPT" }.sumOf { it.amount }
     AlertDialog(onDismissRequest = onDismiss, title = { Text("Order #${order.id} • ${order.customer}") },
         text = {
-            Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState())) {
+            Column(Modifier.heightIn(max = 680.dp).verticalScroll(rememberScrollState())) {
                 Text("${order.grain} • ${order.bags} bags • ${"%.1f".format(Locale.US, order.totalKg)} kg")
                 Text("Mill: ${order.millName.ifBlank { order.brandMill }}")
                 Text("Brand breakdown:")
