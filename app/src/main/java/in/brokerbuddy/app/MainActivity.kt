@@ -488,6 +488,9 @@ fun BrokerApp(dao: BrokerDao, db: BrokerDb) {
     var darkMode by remember { mutableStateOf(context.getSharedPreferences("broker_settings", android.content.Context.MODE_PRIVATE).getBoolean("dark_mode", false)) }
     val suggestionPrefs = remember { context.getSharedPreferences("broker_suggestions", android.content.Context.MODE_PRIVATE) }
     val masterPrefs = remember { context.getSharedPreferences("broker_master_data", android.content.Context.MODE_PRIVATE) }
+    val ratePrefs = remember { context.getSharedPreferences("broker_rate_history", android.content.Context.MODE_PRIVATE) }
+    val rateHistory = remember { mutableStateListOf<MillRateRecord>().apply { addAll(decodeRateHistory(ratePrefs.getString("history", "[]").orEmpty())) } }
+    fun saveRateHistory() { ratePrefs.edit().putString("history", encodeRateHistory(rateHistory.toList())).apply() }
     val masterEntries = remember {
         mutableStateListOf<String>().apply { addAll(masterPrefs.getStringSet("entries", emptySet()).orEmpty()) }
     }
