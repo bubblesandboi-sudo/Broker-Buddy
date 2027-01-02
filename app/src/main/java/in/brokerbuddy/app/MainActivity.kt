@@ -1152,6 +1152,18 @@ fun DateField(label: String, value: String, onValueChange: (String) -> Unit) {
 }
 @Composable
 fun Dashboard(context: android.content.Context, orders: List<OrderEntity>, todayOrders: List<OrderEntity>, payments: List<PaymentEntity>, mills: List<String>, grainsByMill: Map<String, List<String>>, brandsByMillGrain: Map<String, Map<String, List<String>>>, rateHistory: List<MillRateRecord>, hiddenRateMills: List<String>, onSaveRate: (MillRateRecord) -> Unit, onHideRateMill: (String) -> Unit, onRestoreRateMill: (String) -> Unit) {
+    val exportTodayOrders = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) { uri ->
+        if (uri != null) {
+            try {
+                context.contentResolver.openOutputStream(uri)?.use { output ->
+                    writeTodayOrdersXlsx(output, todayOrders)
+                } ?: throw IllegalStateException("Could not open the selected file.")
+                android.widget.Toast.makeText(context, "Today's orders Excel file saved.", android.widget.Toast.LENGTH_LONG).show()
+            } catch (e: Exception) {
+                android.widget.Toast.makeText(context, "Excel export failed: ${e.message ?: "unknown error"}", android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+    }
     var selectedOverview by remember { mutableStateOf<String?>(null) }
     var showRates by remember { mutableStateOf(false) }
     val pending = remember(orders) { orders.filter { it.deliveryStatus == "Pending" } }
@@ -1174,13 +1186,13 @@ fun Dashboard(context: android.content.Context, orders: List<OrderEntity>, today
         }
         Spacer(Modifier.height(8.dp))
         OutlinedButton(
-            onClick = { printTodaysOrders(context, todayOrders) },
+            onClick = { exportTodayOrders.launch("Todays_Orders_${today()}.xlsx") },
             modifier = Modifier.fillMaxWidth(),
             enabled = todayOrders.isNotEmpty()
         ) {
-            Icon(Icons.Default.Print, contentDescription = null)
+            Icon(Icons.Default.FileDownload, contentDescription = null)
             Spacer(Modifier.width(8.dp))
-            Text("Print today's orders (${todayOrders.size})")
+            Text("Export today's orders to Excel (${todayOrders.size})")
         }
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1750,45 +1762,66 @@ fun MasterDataDialog(
 }
 
 
-private fun printTodaysOrders(context: android.content.Context, orders: List<OrderEntity>) {
-    if (orders.isEmpty()) return
-    fun esc(value: String) = value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
-    val rows = orders.sortedBy { it.id }.joinToString("") { order ->
-        val lines = order.brandLines.joinToString("<br>") { line ->
-            "${esc(line.grain.ifBlank { order.grain })} / ${esc(line.brand)} — ${line.bags} bags × ${line.bagKg.toInt()} kg @ ₹${"%.2f".format(Locale.US, line.ratePerKg)}/kg"
+
+private fun xlsxEscape(value: String): String = value
+    .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    .replace("\"", "&quot;").replace("'", "&apos;")
+
+private fun writeTodayOrdersXlsx(output: java.io.OutputStream, orders: List<OrderEntity>) {
+    val columns = listOf("Order No.", "Date", "Customer", "Mill", "Grain / Brand Details", "Bags", "Quantity (kg)", "Rate (₹/kg)", "Amount (₹)", "Status", "Notes")
+    val rows = mutableListOf<List<Any?>>()
+    rows.add(columns)
+    orders.sortedBy { it.id }.forEach { order ->
+        val details = order.brandLines.joinToString("\n") { line ->
+            "${line.grain.ifBlank { order.grain }} / ${line.brand}: ${line.bags} bags × ${line.bagKg.toInt()} kg @ ₹${"%.2f".format(Locale.US, line.ratePerKg)}/kg"
         }
-        """<tr><td>#${order.id}</td><td>${esc(order.customer)}</td><td>${esc(order.millName.ifBlank { order.brandMill })}</td><td>$lines</td><td>${order.bags}</td><td>${"%.2f".format(Locale.US, order.totalKg)}</td><td>₹${"%.2f".format(Locale.US, order.amount)}</td><td>${esc(order.deliveryStatus)}</td></tr>"""
+        rows.add(listOf(
+            order.id, order.orderDate, order.customer, order.millName.ifBlank { order.brandMill },
+            details, order.bags, order.totalKg, order.ratePerKg, order.amount, order.deliveryStatus, order.notes
+        ))
     }
-    val html = """
-        <!doctype html><html><head><meta charset="utf-8">
-        <style>
-        body{font-family:Arial,sans-serif;color:#111;padding:20px}
-        h2{margin:0 0 4px} .meta{margin-bottom:16px;color:#444;font-size:12px}
-        table{width:100%;border-collapse:collapse;font-size:11px}
-        th,td{border:1px solid #777;padding:7px;text-align:left;vertical-align:top}
-        th{background:#eee} tfoot td{font-weight:bold}
-        @page{size:auto;margin:12mm}
-        </style></head><body>
-        <h2>Today's Orders</h2><div class="meta">Date: ${esc(today())} &nbsp; | &nbsp; Orders: ${orders.size}</div>
-        <table><thead><tr><th>Order</th><th>Customer</th><th>Mill</th><th>Grain / Brand details</th><th>Bags</th><th>Quantity (kg)</th><th>Amount</th><th>Status</th></tr></thead>
-        <tbody>$rows</tbody><tfoot><tr><td colspan="4">Total</td><td>${orders.sumOf { it.bags }}</td><td>${"%.2f".format(Locale.US, orders.sumOf { it.totalKg })}</td><td>₹${"%.2f".format(Locale.US, orders.sumOf { it.amount })}</td><td></td></tr></tfoot></table>
-        </body></html>
-    """.trimIndent()
-    val webView = android.webkit.WebView(context)
-    webView.webViewClient = object : android.webkit.WebViewClient() {
-        override fun onPageFinished(view: android.webkit.WebView, url: String) {
-            val printManager = context.getSystemService(android.content.Context.PRINT_SERVICE) as android.print.PrintManager
-            printManager.print(
-                "Orders_${today()}",
-                view.createPrintDocumentAdapter("Orders_${today()}"),
-                android.print.PrintAttributes.Builder()
-                    .setMediaSize(android.print.PrintAttributes.MediaSize.ISO_A4)
-                    .setColorMode(android.print.PrintAttributes.COLOR_MODE_MONOCHROME)
-                    .build()
-            )
+    rows.add(listOf("TOTAL", "", "", "", "", orders.sumOf { it.bags }, orders.sumOf { it.totalKg }, "", orders.sumOf { it.amount }, "", ""))
+    fun columnName(index: Int): String {
+        var n = index + 1
+        val result = StringBuilder()
+        while (n > 0) {
+            val rem = (n - 1) % 26
+            result.insert(0, ('A'.code + rem).toChar())
+            n = (n - 1) / 26
+        }
+        return result.toString()
+    }
+    val sheet = buildString {
+        append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>""")
+        rows.forEachIndexed { rowIndex, row ->
+            append("<row r=\"${rowIndex + 1}\">")
+            row.forEachIndexed { colIndex, value ->
+                if (value != null && value.toString().isNotEmpty()) {
+                    val ref = "${columnName(colIndex)}${rowIndex + 1}"
+                    when (value) {
+                        is Number -> append("<c r=\"$ref\"><v>$value</v></c>")
+                        else -> append("<c r=\"$ref\" t=\"inlineStr\"><is><t xml:space=\"preserve\">${xlsxEscape(value.toString())}</t></is></c>")
+                    }
+                }
+            }
+            append("</row>")
+        }
+        append("</sheetData></worksheet>")
+    }
+    val entries = linkedMapOf(
+        "[Content_Types].xml" to """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>""",
+        "_rels/.rels" to """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>""",
+        "xl/workbook.xml" to """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Today's Orders" sheetId="1" r:id="rId1"/></sheets></workbook>""",
+        "xl/_rels/workbook.xml.rels" to """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>""",
+        "xl/worksheets/sheet1.xml" to sheet
+    )
+    java.util.zip.ZipOutputStream(output).use { zip ->
+        entries.forEach { (name, content) ->
+            zip.putNextEntry(java.util.zip.ZipEntry(name))
+            zip.write(content.toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
         }
     }
-    webView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
 }
 
 private fun openWhatsApp(context: android.content.Context, rawPhone: String, message: String = "") {
