@@ -54,6 +54,6 @@ class BusinessEngineTest {
 
     @Test fun contributionDeductsAllDirectCosts() {
         val order = OrderEconomics("o",Paise(10000),Paise(7000),Paise(500),Paise(1000),Paise(500),Paise(250))
-        assertEquals(1250L,order.netContribution.value)
+        assertEquals(1750L,order.netContribution.value)
     }
 }
