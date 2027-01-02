@@ -180,6 +180,8 @@ class BrokerSyncWorker(context: Context, params: WorkerParameters) : CoroutineWo
                 business.saveSyncState(SyncStateEntity("applying_remote", "0"))
             }
             business.saveSyncState(SyncStateEntity("pull_cursor", pulled.optLong("cursor", cursor).toString()))
+            business.saveSyncState(SyncStateEntity("last_sync_success", System.currentTimeMillis().toString()))
+            business.saveSyncState(SyncStateEntity("last_sync_error", ""))
             Result.success()
         } catch (error: IOException) {
             Result.retry()
