@@ -263,6 +263,11 @@ class BrokerSyncWorker(context: Context, params: WorkerParameters) : CoroutineWo
                 stockAvailable = if (payload.isNull("stockAvailable")) null else payload.optBoolean("stockAvailable"),
                 minimumBags = payload.optInt("minimumBags").takeIf { it > 0 }, note = payload.optString("note")
             ))
+            "brokerage" -> business.saveBrokerageRecord(BrokerageRecordEntity(
+                id=payload.optString("id"), orderId=payload.optLong("orderId"), basis=payload.optString("basis"),
+                rate=payload.optLong("rate"), amountPaise=payload.optLong("amountPaise"), status=payload.optString("status"),
+                earnedDate=payload.optString("earnedDate"), note=payload.optString("note"), createdAt=payload.optLong("createdAt")
+            ))
             "ledger" -> business.saveLedgerEntry(BusinessLedgerEntryEntity(
                 id=payload.optString("id"), partyId=payload.optString("partyId"), partyName=payload.optString("partyName"),
                 partyKind=payload.optString("partyKind"), entryDate=payload.optString("entryDate"), direction=payload.optString("direction"),
