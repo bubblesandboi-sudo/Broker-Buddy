@@ -7,6 +7,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.material3.ExperimentalMaterial3Api
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -17,6 +18,13 @@ import java.util.UUID
 private fun rupeesToPaise(raw: String): Long? = try {
     BigDecimal(raw.trim()).multiply(BigDecimal(100)).setScale(0, RoundingMode.HALF_UP).longValueExact().takeIf { it >= 0 }
 } catch (_: Exception) { null }
+
+private fun todayBusiness(): String = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+
+@Composable
+private fun BusinessMetricCard(label: String, value: String, modifier: Modifier = Modifier) {
+    ElevatedCard(modifier) { Column(Modifier.padding(12.dp)) { Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant); Text(value, style = MaterialTheme.typography.titleMedium) } }
+}
 
 private fun paiseToRupees(paise: Long): String = "₹" + "%,.2f".format(java.util.Locale("en", "IN"), paise / 100.0)
 
@@ -71,13 +79,13 @@ fun BusinessControlScreen(
                     val receivable = (salesPaise - receiptsPaise).coerceAtLeast(0)
                     val payable = (purchasesPaise - millPaidPaise).coerceAtLeast(0)
                     Text("Financial position", style = MaterialTheme.typography.titleLarge)
-                    MetricCard("Recorded customer sales", paiseToRupees(salesPaise), Modifier.fillMaxWidth())
-                    MetricCard("Customer receipts", paiseToRupees(receiptsPaise), Modifier.fillMaxWidth())
-                    MetricCard("Estimated receivables", paiseToRupees(receivable), Modifier.fillMaxWidth())
-                    MetricCard("Recorded mill purchases", paiseToRupees(purchasesPaise), Modifier.fillMaxWidth())
-                    MetricCard("Recorded mill payments", paiseToRupees(millPaidPaise), Modifier.fillMaxWidth())
-                    MetricCard("Estimated mill payables", paiseToRupees(payable), Modifier.fillMaxWidth())
-                    MetricCard("Recorded operating expenses", paiseToRupees(expensesPaise), Modifier.fillMaxWidth())
+                    BusinessMetricCard("Recorded customer sales", paiseToRupees(salesPaise), Modifier.fillMaxWidth())
+                    BusinessMetricCard("Customer receipts", paiseToRupees(receiptsPaise), Modifier.fillMaxWidth())
+                    BusinessMetricCard("Estimated receivables", paiseToRupees(receivable), Modifier.fillMaxWidth())
+                    BusinessMetricCard("Recorded mill purchases", paiseToRupees(purchasesPaise), Modifier.fillMaxWidth())
+                    BusinessMetricCard("Recorded mill payments", paiseToRupees(millPaidPaise), Modifier.fillMaxWidth())
+                    BusinessMetricCard("Estimated mill payables", paiseToRupees(payable), Modifier.fillMaxWidth())
+                    BusinessMetricCard("Recorded operating expenses", paiseToRupees(expensesPaise), Modifier.fillMaxWidth())
                     Text("These are provisional totals from the records currently entered. Allocate receipts to orders and enter all supplier invoices and payments before relying on balances. Brokerage income is not included in profit until its recognition rules and related costs are recorded.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("Quick status", style = MaterialTheme.typography.titleMedium)
                     Text("${parties.size} active parties • ${purchases.size} purchase invoices • ${expenses.size} expenses • ${vehicles.size} vehicles • ${deliveries.size} delivery confirmations")
@@ -156,7 +164,7 @@ private fun PartyEditor(parties: List<BusinessPartyEntity>, onSave: (BusinessPar
 @Composable
 private fun PurchaseEditor(purchases: List<PurchaseInvoiceEntity>, onSave:(PurchaseInvoiceEntity)->Unit) {
     var mill by remember{mutableStateOf("")};var invoice by remember{mutableStateOf("")};var grain by remember{mutableStateOf("")};var brand by remember{mutableStateOf("")}
-    var bags by remember{mutableStateOf("")};var weight by remember{mutableStateOf("30")};var rate by remember{mutableStateOf("")};var date by remember{mutableStateOf(today())};var due by remember{mutableStateOf("")}
+    var bags by remember{mutableStateOf("")};var weight by remember{mutableStateOf("30")};var rate by remember{mutableStateOf("")};var date by remember{mutableStateOf(todayBusiness())};var due by remember{mutableStateOf("")}
     Text("Record mill purchase invoice",style=MaterialTheme.typography.titleMedium)
     OutlinedTextField(mill,{mill=it},label={Text("Mill")},modifier=Modifier.fillMaxWidth())
     OutlinedTextField(invoice,{invoice=it},label={Text("Invoice number")},modifier=Modifier.fillMaxWidth())
@@ -171,7 +179,7 @@ private fun PurchaseEditor(purchases: List<PurchaseInvoiceEntity>, onSave:(Purch
     Text("Invoice total: ${paiseToRupees(total)}",style=MaterialTheme.typography.titleMedium)
     Button(onClick={
         val b=bags.toIntOrNull();val w=weight.toDoubleOrNull();val rp=rupeesToPaise(rate)
-        if(mill.isNotBlank()&&b!=null&&b>0&&w!=null&&w>0&&rp!=null&&total>0) onSave(PurchaseInvoiceEntity(UUID.randomUUID().toString(),mill.trim(),invoiceNumber=invoice.trim(),invoiceDate=date,dueDate=due,grain=grain,brand=brand,bags=b,bagWeightKg=w,ratePerKgPaise=(rp/(w*100).toLong().coerceAtLeast(1)),amountPaise=total,createdAt=System.currentTimeMillis()))
+        if(mill.isNotBlank()&&b!=null&&b>0&&w!=null&&w>0&&rp!=null&&total>0) onSave(PurchaseInvoiceEntity(UUID.randomUUID().toString(),mill.trim(),invoiceNumber=invoice.trim(),invoiceDate=date,dueDate=due,grain=grain,brand=brand,bags=b,bagWeightKg=w,ratePerKgPaise=rp,amountPaise=total,createdAt=System.currentTimeMillis()))
     },modifier=Modifier.fillMaxWidth(),enabled=mill.isNotBlank()&&total>0){Text("Save purchase invoice")}
     Text("Recent invoices",style=MaterialTheme.typography.titleMedium)
     purchases.take(30).forEach{ListItem(headlineContent={Text("${it.millName} • ${paiseToRupees(it.amountPaise)}")},supportingContent={Text("${it.invoiceDate} • ${it.bags} bags • ${it.grain} / ${it.brand}")})}
@@ -208,6 +216,7 @@ private fun VehicleEditor(vehicles:List<VehicleProfileEntity>,onSave:(VehiclePro
     vehicles.forEach{ListItem(headlineContent={Text(it.registration)},supportingContent={Text("${it.vehicleType} • ${it.legalPayloadKg} kg • ${it.driverName}")})}
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DispatchEditor(orders:List<OrderEntity>,vehicles:List<VehicleProfileEntity>,orderDao:BrokerDao,businessDao:BusinessDao,onSaved:(String)->Unit){
     val scope= rememberCoroutineScope()
@@ -257,6 +266,6 @@ private fun RateEditor(quotes:List<MillRateQuoteEntity>,onSave:(MillRateQuoteEnt
     OutlinedTextField(valid,{valid=it},label={Text("Valid until (optional)")},modifier=Modifier.fillMaxWidth())
     OutlinedTextField(stock,{stock=it},label={Text("Stock: Available / Unavailable / Unknown")},modifier=Modifier.fillMaxWidth())
     OutlinedTextField(moq,{moq=it},label={Text("Minimum bags")},modifier=Modifier.fillMaxWidth())
-    Button(onClick={val p=rupeesToPaise(rate);if(mill.isNotBlank()&&grain.isNotBlank()&&brand.isNotBlank()&&p!=null)onSave(MillRateQuoteEntity(UUID.randomUUID().toString(),mill.trim(),grain.trim(),brand.trim(),p/100,date,valid,when(stock.lowercase()){"available"->true;"unavailable"->false;else->null},moq.toIntOrNull()))},modifier=Modifier.fillMaxWidth(),enabled=mill.isNotBlank()&&grain.isNotBlank()&&brand.isNotBlank()&&rupeesToPaise(rate)!=null){Text("Save quote")}
-    quotes.take(40).forEach{ListItem(headlineContent={Text("${it.millName} • ${it.grain} / ${it.brand}")},supportingContent={Text("${paiseToRupees(it.ratePaisePerKg*100)} per kg • ${it.quotedOn} • valid to ${it.validUntil.ifBlank{"—"}}")})}
+    Button(onClick={val p=rupeesToPaise(rate);if(mill.isNotBlank()&&grain.isNotBlank()&&brand.isNotBlank()&&p!=null)onSave(MillRateQuoteEntity(UUID.randomUUID().toString(),mill.trim(),grain.trim(),brand.trim(),p,date,valid,when(stock.lowercase()){"available"->true;"unavailable"->false;else->null},moq.toIntOrNull()))},modifier=Modifier.fillMaxWidth(),enabled=mill.isNotBlank()&&grain.isNotBlank()&&brand.isNotBlank()&&rupeesToPaise(rate)!=null){Text("Save quote")}
+    quotes.take(40).forEach{ListItem(headlineContent={Text("${it.millName} • ${it.grain} / ${it.brand}")},supportingContent={Text("${paiseToRupees(it.ratePaisePerKg)} per kg • ${it.quotedOn} • valid to ${it.validUntil.ifBlank{"—"}}")})}
 }
