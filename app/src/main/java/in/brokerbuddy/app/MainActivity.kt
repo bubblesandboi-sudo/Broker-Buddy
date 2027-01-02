@@ -91,6 +91,7 @@ data class PaymentEntity(
     val paymentDate: String,
     val method: String,
     val note: String = "",
+    @ColumnInfo(defaultValue = "''") val proofUri: String = "",
     val lastUpdated: String
 )
 
@@ -123,7 +124,7 @@ interface BrokerDao {
     suspend fun paidToMill(id: Long): Double
 }
 
-@Database(entities = [OrderEntity::class, PaymentEntity::class, TruckDispatchEntity::class], version = 5, exportSchema = false)
+@Database(entities = [OrderEntity::class, PaymentEntity::class, TruckDispatchEntity::class], version = 6, exportSchema = false)
 abstract class BrokerDb : RoomDatabase() {
     abstract fun dao(): BrokerDao
     companion object {
@@ -150,9 +151,14 @@ abstract class BrokerDb : RoomDatabase() {
                 db.execSQL("CREATE TABLE IF NOT EXISTS truck_dispatches (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, truckPlate TEXT NOT NULL, driverPhone TEXT NOT NULL, orderIds TEXT NOT NULL, dispatchDate TEXT NOT NULL, lastUpdated TEXT NOT NULL)")
             }
         }
+        private val MIGRATION_5_6 = object : androidx.room.migration.Migration(5, 6) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE payments ADD COLUMN proofUri TEXT NOT NULL DEFAULT ''")
+            }
+        }
         @Volatile private var INSTANCE: BrokerDb? = null
         fun get(context: android.content.Context) = INSTANCE ?: synchronized(this) {
-            INSTANCE ?: Room.databaseBuilder(context.applicationContext, BrokerDb::class.java, "grain_broker.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build().also { INSTANCE = it }
+            INSTANCE ?: Room.databaseBuilder(context.applicationContext, BrokerDb::class.java, "grain_broker.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).build().also { INSTANCE = it }
         }
     }
 }
@@ -285,7 +291,7 @@ private fun encodeBrokerBackup(
     }
     fun paymentJson(p: PaymentEntity) = JSONObject().apply {
         put("id",p.id); put("orderId",p.orderId); put("partyType",p.partyType); put("partyName",p.partyName)
-        put("amount",p.amount); put("paymentDate",p.paymentDate); put("method",p.method); put("note",p.note); put("lastUpdated",p.lastUpdated)
+        put("amount",p.amount); put("paymentDate",p.paymentDate); put("method",p.method); put("note",p.note); put("lastUpdated",p.lastUpdated); put("proofUri",p.proofUri)
     }
     fun dispatchJson(d: TruckDispatchEntity) = JSONObject().apply {
         put("id",d.id); put("truckPlate",d.truckPlate); put("driverPhone",d.driverPhone); put("orderIds",d.orderIds)
@@ -323,7 +329,7 @@ private fun decodeBrokerBackup(raw: String): BrokerBackup {
         PaymentEntity(
             id=p.getLong("id"), orderId=p.getLong("orderId"), partyType=p.getString("partyType"),
             partyName=p.getString("partyName"), amount=p.getDouble("amount"), paymentDate=p.getString("paymentDate"),
-            method=p.getString("method"), note=p.optString("note"), lastUpdated=p.getString("lastUpdated")
+            method=p.getString("method"), note=p.optString("note"), lastUpdated=p.getString("lastUpdated"), proofUri=p.optString("proofUri")
         )
     }
     val dispatches = (0 until array("dispatches").length()).map { i ->
