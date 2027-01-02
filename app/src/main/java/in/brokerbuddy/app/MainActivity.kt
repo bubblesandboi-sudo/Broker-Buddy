@@ -536,6 +536,7 @@ private val LocalMarathiUi = androidx.compose.runtime.staticCompositionLocalOf {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        BrokerSyncScheduler.schedule(this)
         val db = BrokerDb.get(this)
         val dao = db.dao()
         setContent { BrokerApp(dao, db, db.businessDao()) }
@@ -565,6 +566,8 @@ fun BrokerApp(dao: BrokerDao, db: BrokerDb, businessDao: BusinessDao) {
     var whatsappBackendUrl by remember { mutableStateOf(settingsPrefs.getString("whatsapp_backend_url", "").orEmpty()) }
     var whatsappPhoneNumberId by remember { mutableStateOf(settingsPrefs.getString("whatsapp_phone_number_id", "").orEmpty()) }
     var whatsappBusinessId by remember { mutableStateOf(settingsPrefs.getString("whatsapp_business_id", "").orEmpty()) }
+    var syncServerUrl by remember { mutableStateOf(context.getSharedPreferences("broker_sync", android.content.Context.MODE_PRIVATE).getString("server_url", "").orEmpty()) }
+    var syncToken by remember { mutableStateOf(SyncSecrets.readToken(context)) }
     val suggestionPrefs = remember { context.getSharedPreferences("broker_suggestions", android.content.Context.MODE_PRIVATE) }
     val masterPrefs = remember { context.getSharedPreferences("broker_master_data", android.content.Context.MODE_PRIVATE) }
     val ratePrefs = remember { context.getSharedPreferences("broker_rate_history", android.content.Context.MODE_PRIVATE) }
@@ -965,7 +968,16 @@ fun BrokerApp(dao: BrokerDao, db: BrokerDb, businessDao: BusinessDao) {
                                 settingsPrefs.edit().putString("whatsapp_backend_url", whatsappBackendUrl.trim()).putString("whatsapp_phone_number_id", whatsappPhoneNumberId.trim()).putString("whatsapp_business_id", whatsappBusinessId.trim()).apply()
                             },
                             onOpenBusinessInsights = { showBusinessInsights = true },
-                            onOpenBusinessControl = { showBusinessControl = true }
+                            onOpenBusinessControl = { showBusinessControl = true },
+                            syncServerUrl = syncServerUrl,
+                            onSyncServerUrlChange = { syncServerUrl = it },
+                            syncToken = syncToken,
+                            onSyncTokenChange = { syncToken = it },
+                            onSaveSyncConfig = {
+                                context.getSharedPreferences("broker_sync", android.content.Context.MODE_PRIVATE).edit().putString("server_url", syncServerUrl.trim()).apply()
+                                SyncSecrets.saveToken(context, syncToken.trim())
+                                BrokerSyncScheduler.runNow(context)
+                            }
                         )
                         }
                     }
@@ -2302,7 +2314,10 @@ fun MoreScreen(
     whatsappBusinessId: String, onWhatsappBusinessIdChange: (String) -> Unit,
     onSaveWhatsappConfig: () -> Unit,
     onOpenBusinessInsights: () -> Unit,
-    onOpenBusinessControl: () -> Unit
+    onOpenBusinessControl: () -> Unit,
+    syncServerUrl: String, onSyncServerUrlChange: (String) -> Unit,
+    syncToken: String, onSyncTokenChange: (String) -> Unit,
+    onSaveSyncConfig: () -> Unit
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text("Settings", style = MaterialTheme.typography.headlineSmall)
@@ -2338,6 +2353,16 @@ fun MoreScreen(
         }
         OutlinedButton(onClick = onOpenBusinessInsights, modifier = Modifier.fillMaxWidth()) { Text("Open business intelligence") }
         OutlinedButton(onClick = onOpenBusinessControl, modifier = Modifier.fillMaxWidth()) { Text("Accounts, purchases & expenses") }
+        ElevatedCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Central PC synchronisation", style = MaterialTheme.typography.titleMedium)
+                Text("The app remains usable offline. When this HTTPS server is reachable, queued changes are synchronised in the background. Configure the PC server URL and shared device token.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(syncServerUrl, onSyncServerUrlChange, label = { Text("PC server HTTPS URL") }, placeholder = { Text("https://192.168.1.10:8765") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(syncToken, onSyncTokenChange, label = { Text("Sync access token") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                Text("Token is encrypted with Android Keystore on this device. Do not expose the server directly to the public internet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Button(onClick = onSaveSyncConfig, modifier = Modifier.fillMaxWidth()) { Text("Save and synchronise") }
+            }
+        }
         Text("Business records and names are kept exactly as entered. Only interface labels are translated.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
