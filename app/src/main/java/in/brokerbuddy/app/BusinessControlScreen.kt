@@ -51,7 +51,7 @@ fun BusinessControlScreen(
         val now = System.currentTimeMillis()
         scope.launch {
             businessDao.saveAuditEvent(AuditEventEntity(UUID.randomUUID().toString(), type, id, action, "Owner", now, afterJson = payload.toString()))
-            businessDao.saveSyncEvent(SyncOutboxEntity(UUID.randomUUID().toString(), type, id, action, payload.toString(), 0, now))
+            businessDao.queueSyncEvent(type, id, action, payload.toString())
         }
     }
 
@@ -92,28 +92,28 @@ fun BusinessControlScreen(
                 }
                 1 -> PartyEditor(parties, onSave = { row ->
                     scope.launch { businessDao.saveParty(row) }
-                    auditAndQueue("party", row.id, "UPSERT", JSONObject().put("id",row.id).put("name",row.name).put("kind",row.kind).put("phone",row.phone).put("creditLimitPaise",row.creditLimitPaise).put("paymentTermsDays",row.paymentTermsDays))
+                    auditAndQueue("party", row.id, "UPSERT", JSONObject().put("id",row.id).put("name",row.name).put("kind",row.kind).put("phone",row.phone).put("address",row.address).put("gstin",row.gstin).put("tags",row.tags).put("creditLimitPaise",row.creditLimitPaise).put("paymentTermsDays",row.paymentTermsDays).put("openingBalancePaise",row.openingBalancePaise).put("archived",row.archived).put("createdAt",row.createdAt).put("updatedAt",row.updatedAt))
                     message = "Party saved"
                 })
                 2 -> PurchaseEditor(onSave = { row ->
                     scope.launch { businessDao.savePurchaseInvoice(row) }
-                    auditAndQueue("purchase_invoice", row.id, "UPSERT", JSONObject().put("id",row.id).put("millName",row.millName).put("invoiceDate",row.invoiceDate).put("amountPaise",row.amountPaise))
+                    auditAndQueue("purchase_invoice", row.id, "UPSERT", JSONObject().put("id",row.id).put("millName",row.millName).put("orderId",row.orderId).put("invoiceNumber",row.invoiceNumber).put("invoiceDate",row.invoiceDate).put("dueDate",row.dueDate).put("grain",row.grain).put("brand",row.brand).put("bags",row.bags).put("bagWeightKg",row.bagWeightKg).put("ratePerKgPaise",row.ratePerKgPaise).put("amountPaise",row.amountPaise).put("notes",row.notes).put("createdAt",row.createdAt))
                     message = "Purchase invoice saved"
                 }, purchases = purchases)
                 3 -> ExpenseEditor(onSave = { row ->
                     scope.launch { businessDao.saveExpense(row) }
-                    auditAndQueue("expense", row.id, "UPSERT", JSONObject().put("id",row.id).put("category",row.category).put("amountPaise",row.amountPaise).put("expenseDate",row.expenseDate))
+                    auditAndQueue("expense", row.id, "UPSERT", JSONObject().put("id",row.id).put("category",row.category).put("amountPaise",row.amountPaise).put("expenseDate",row.expenseDate).put("orderId",row.orderId).put("paidTo",row.paidTo).put("paymentMethod",row.paymentMethod).put("reference",row.reference).put("note",row.note).put("createdAt",row.createdAt))
                     message = "Expense saved"
                 }, expenses = expenses)
                 4 -> VehicleEditor(vehicles, onSave = { row ->
                     scope.launch { businessDao.saveVehicle(row) }
-                    auditAndQueue("vehicle", row.id, "UPSERT", JSONObject().put("id",row.id).put("registration",row.registration).put("legalPayloadKg",row.legalPayloadKg))
+                    auditAndQueue("vehicle", row.id, "UPSERT", JSONObject().put("id",row.id).put("registration",row.registration).put("vehicleType",row.vehicleType).put("legalPayloadKg",row.legalPayloadKg).put("driverName",row.driverName).put("driverPhone",row.driverPhone).put("usualFreightPaise",row.usualFreightPaise).put("active",row.active).put("createdAt",row.createdAt).put("updatedAt",row.updatedAt))
                     message = "Vehicle saved"
                 })
                 5 -> DispatchEditor(orders, vehicles, orderDao, businessDao, onSaved = { message = it })
                 6 -> RateEditor(quotes, onSave = { row ->
                     scope.launch { businessDao.saveMillQuote(row) }
-                    auditAndQueue("mill_rate", row.id, "UPSERT", JSONObject().put("id",row.id).put("millName",row.millName).put("grain",row.grain).put("brand",row.brand).put("ratePaisePerKg",row.ratePaisePerKg))
+                    auditAndQueue("mill_rate", row.id, "UPSERT", JSONObject().put("id",row.id).put("millName",row.millName).put("grain",row.grain).put("brand",row.brand).put("ratePaisePerKg",row.ratePaisePerKg).put("quotedOn",row.quotedOn).put("validUntil",row.validUntil).put("stockAvailable",row.stockAvailable).put("minimumBags",row.minimumBags).put("note",row.note))
                     message = "Mill quote saved"
                 })
                 7 -> {
@@ -247,7 +247,7 @@ private fun DispatchEditor(orders:List<OrderEntity>,vehicles:List<VehicleProfile
             orderDao.updateOrder(order.copy(deliveryStatus=updated,lastUpdated=now))
             val eventId=UUID.randomUUID().toString();val at=System.currentTimeMillis()
             businessDao.saveAuditEvent(AuditEventEntity(eventId,"dispatch",dispatchId.toString(),"PARTIAL_DISPATCH","Owner",at,afterJson=JSONObject().put("orderId",order.id).put("bags",count).put("truck",truck).toString()))
-            businessDao.saveSyncEvent(SyncOutboxEntity(UUID.randomUUID().toString(),"dispatch",dispatchId.toString(),"UPSERT",JSONObject().put("dispatchId",dispatchId).put("orderId",order.id).put("bags",count).put("truck",truck).toString(),0,at))
+            orderDao.queueSyncEvent("dispatch",dispatchId.toString(),"UPSERT",JSONObject().put("id",dispatchId).put("truckPlate",truck).put("driverPhone",driver).put("orderIds",JSONArray().put(order.id).toString()).put("dispatchDate",now).put("lastUpdated",now).put("orderId",order.id).put("bags",count).toString())
             onSaved("Dispatch recorded: ${count} bags for order #${order.id}.")
         }
     },modifier=Modifier.fillMaxWidth(),enabled=selectedOrder!=null&&bags.toIntOrNull()?.let{it>0}==true&&truck.isNotBlank()){Text("Record dispatch")}
