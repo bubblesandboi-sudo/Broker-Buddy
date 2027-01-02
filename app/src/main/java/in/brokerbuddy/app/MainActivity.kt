@@ -35,10 +35,10 @@ import java.util.*
 import org.json.JSONArray
 import org.json.JSONObject
 
-@Entity(tableName = "orders")
 data class CustomerProfile(val phone: String = "", val gstin: String = "", val fssai: String = "", val pan: String = "", val address: String = "")
 data class OrderWhatsAppPrompt(val order: OrderEntity, val customerPhone: String, val millPhone: String)
 
+@Entity(tableName = "orders")
 data class OrderEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val orderDate: String,
@@ -1738,12 +1738,12 @@ fun MasterDataDialog(
     }
 }
 
-private fun openWhatsApp(context: android.content.Context, rawPhone: String) {
+private fun openWhatsApp(context: android.content.Context, rawPhone: String, message: String = "") {
     var digits = rawPhone.filter { it.isDigit() }
     if (digits.length == 10) digits = "91$digits"
     if (digits.isNotBlank()) {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$digits"))
-        context.startActivity(intent)
+        val url = "https://wa.me/$digits" + if (message.isNotBlank()) "?text=" + Uri.encode(message) else ""
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
     }
 }
 
