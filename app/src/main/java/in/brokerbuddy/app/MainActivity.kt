@@ -1903,6 +1903,14 @@ fun OrderDetailDialog(order: OrderEntity, dao: BrokerDao, onDismiss: () -> Unit,
     var date by remember { mutableStateOf(today()) }
     var method by remember { mutableStateOf("Cash") }
     var note by remember { mutableStateOf("") }
+    var proofUri by remember { mutableStateOf("") }
+    val context = LocalContext.current
+    val proofPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
+            proofUri = uri.toString()
+        }
+    }
     var delivery by remember { mutableStateOf(order.deliveryStatus) }
     var confirmDelete by remember { mutableStateOf(false) }
     val received = payments.filter { it.partyType == "CUSTOMER_RECEIPT" }.sumOf { it.amount }
@@ -1946,10 +1954,13 @@ fun OrderDetailDialog(order: OrderEntity, dao: BrokerDao, onDismiss: () -> Unit,
                 DateField("Payment date", date) { date=it }
                 Field("Method (Cash / UPI / Bank)", method) { method=it }
                 Field("Reference / note", note) { note=it }
+                OutlinedButton(onClick = { proofPicker.launch(arrayOf("image/*", "application/pdf")) }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (proofUri.isBlank()) "Attach payment proof (image / PDF)" else "Payment proof attached • Change")
+                }
                 Button(enabled=(amount.toDoubleOrNull() ?: 0.0)>0, modifier=Modifier.fillMaxWidth().heightIn(min = 48.dp), onClick={
                     scope.launch {
-                        dao.insertPayment(PaymentEntity(orderId=order.id,partyType="CUSTOMER_RECEIPT",partyName=order.customer,amount=amount.toDouble(),paymentDate=date,method=method,note=note,lastUpdated=today()))
-                        amount=""; note=""
+                        dao.insertPayment(PaymentEntity(orderId=order.id,partyType="CUSTOMER_RECEIPT",partyName=order.customer,amount=amount.toDouble(),paymentDate=date,method=method,note=note,lastUpdated=today(),proofUri=proofUri))
+                        amount=""; note=""; proofUri=""
                     }
                 }) { Text("Record payment", maxLines = 1) }
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
