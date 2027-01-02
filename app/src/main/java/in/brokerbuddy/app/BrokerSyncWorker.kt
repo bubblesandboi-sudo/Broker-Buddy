@@ -196,11 +196,17 @@ class BrokerSyncWorker(context: Context, params: WorkerParameters) : CoroutineWo
                 method = payload.optString("method"), note = payload.optString("note"),
                 proofUri = payload.optString("proofUri"), lastUpdated = payload.optString("lastUpdated")
             ))
-            "dispatch" -> dao.upsertTruckDispatchRemote(TruckDispatchEntity(
-                id = payload.optLong("id"), truckPlate = payload.optString("truckPlate"),
-                driverPhone = payload.optString("driverPhone"), orderIds = payload.optString("orderIds", "[]"),
-                dispatchDate = payload.optString("dispatchDate"), lastUpdated = payload.optString("lastUpdated")
-            ))
+            "dispatch" -> {
+                val dispatchId = payload.optLong("id")
+                dao.upsertTruckDispatchRemote(TruckDispatchEntity(
+                    id = dispatchId, truckPlate = payload.optString("truckPlate"),
+                    driverPhone = payload.optString("driverPhone"), orderIds = payload.optString("orderIds", "[]"),
+                    dispatchDate = payload.optString("dispatchDate"), lastUpdated = payload.optString("lastUpdated")
+                ))
+                val orderId = payload.optLong("orderId")
+                val bags = payload.optInt("bags")
+                if (dispatchId > 0 && orderId > 0 && bags > 0) business.saveDispatchAllocations(listOf(DispatchAllocationEntity(dispatchId, orderId, bags)))
+            }
             "party" -> business.saveParty(BusinessPartyEntity(
                 id = payload.optString("id"), name = payload.optString("name"), kind = payload.optString("kind"),
                 phone = payload.optString("phone"), address = payload.optString("address"), gstin = payload.optString("gstin"),
