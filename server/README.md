@@ -50,3 +50,28 @@ This server is implemented and can accept/persist versioned events. The Android 
 to be connected to this protocol before phone changes will synchronise automatically. Until that
 client is installed, the Android app continues to operate locally; do not treat the presence of
 this server as proof that live synchronisation is active.
+
+## WhatsApp Business API
+
+The Android app can queue approved template messages only when customer opt-in is recorded.
+The central PC server sends them through Meta's Cloud API; the Meta access token remains on the PC,
+never in the APK.
+
+Configure these additional environment variables on the PC:
+
+- `WHATSAPP_ACCESS_TOKEN`: long-lived Meta system-user access token.
+- `WHATSAPP_PHONE_NUMBER_ID`: the sending phone-number ID.
+- `WHATSAPP_GRAPH_API_VERSION`: Graph API version enabled for your Meta app (default `v23.0`).
+- `WHATSAPP_APP_SECRET`: Meta app secret used to verify webhook signatures.
+- `WHATSAPP_VERIFY_TOKEN`: private string used for webhook subscription verification.
+
+The Android worker posts queued messages to `POST /v1/whatsapp/send`. Configure the Meta webhook
+callback as `https://your-host/webhook/whatsapp`, subscribe to message status updates, and use
+the same verify token. The webhook validates `X-Hub-Signature-256` using the app secret and
+publishes sent/delivered/read/failed status events back into the sync feed. Message sends are
+idempotent by the app's local message ID. Meta template approval and the correct customer consent
+remain mandatory; the app does not bypass the 24-hour customer-service window or template rules.
+
+This backend is a starter integration. Complete Meta app verification, business verification,
+template approval, production secret rotation, webhook availability monitoring and real-device
+end-to-end testing before using it for live customer communications.
