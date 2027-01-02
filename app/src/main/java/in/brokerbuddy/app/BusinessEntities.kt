@@ -196,3 +196,17 @@ data class EmployeeEntity(
     val createdAt: Long,
     val updatedAt: Long
 )
+
+@Entity(tableName = "brokerage_records", indices = [Index("orderId"), Index("status"), Index("earnedDate")])
+data class BrokerageRecordEntity(
+    @PrimaryKey val id: String,
+    val orderId: Long,
+    /** PER_BAG, PER_QUINTAL, PER_TONNE, PERCENTAGE or MANUAL. */
+    val basis: String,
+    val rate: Long,
+    val amountPaise: Long,
+    val status: String = "ESTIMATED",
+    val earnedDate: String,
+    val note: String = "",
+    val createdAt: Long
+)
