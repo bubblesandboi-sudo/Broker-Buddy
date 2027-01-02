@@ -124,9 +124,10 @@ interface BrokerDao {
     suspend fun paidToMill(id: Long): Double
 }
 
-@Database(entities = [OrderEntity::class, PaymentEntity::class, TruckDispatchEntity::class], version = 6, exportSchema = false)
+@Database(entities = [OrderEntity::class, PaymentEntity::class, TruckDispatchEntity::class, BusinessPartyEntity::class, BusinessLedgerEntryEntity::class, PurchaseInvoiceEntity::class, BusinessExpenseEntity::class, VehicleProfileEntity::class, DispatchAllocationEntity::class, DeliveryConfirmationEntity::class, ReceiptAllocationEntity::class, MillRateQuoteEntity::class, AuditEventEntity::class, WhatsAppOutboxEntity::class, SyncOutboxEntity::class, SyncStateEntity::class, EmployeeEntity::class], version = 7, exportSchema = false)
 abstract class BrokerDb : RoomDatabase() {
     abstract fun dao(): BrokerDao
+    abstract fun businessDao(): BusinessDao
     companion object {
         private val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
             override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
@@ -158,7 +159,7 @@ abstract class BrokerDb : RoomDatabase() {
         }
         @Volatile private var INSTANCE: BrokerDb? = null
         fun get(context: android.content.Context) = INSTANCE ?: synchronized(this) {
-            INSTANCE ?: Room.databaseBuilder(context.applicationContext, BrokerDb::class.java, "grain_broker.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).build().also { INSTANCE = it }
+            INSTANCE ?: Room.databaseBuilder(context.applicationContext, BrokerDb::class.java, "grain_broker.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).fallbackToDestructiveMigration().build().also { INSTANCE = it }
         }
     }
 }
@@ -473,19 +474,20 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val db = BrokerDb.get(this)
         val dao = db.dao()
-        setContent { BrokerApp(dao, db) }
+        setContent { BrokerApp(dao, db, db.businessDao()) }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BrokerApp(dao: BrokerDao, db: BrokerDb) {
+fun BrokerApp(dao: BrokerDao, db: BrokerDb, businessDao: BusinessDao) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val orders by dao.observeOrders().collectAsState(initial = emptyList())
     val allPayments by dao.observeAllPayments().collectAsState(initial = emptyList())
     var tab by remember { mutableStateOf(0) }
     var showBusinessInsights by rememberSaveable { mutableStateOf(false) }
+    var showBusinessControl by rememberSaveable { mutableStateOf(false) }
     val tabStateHolder = rememberSaveableStateHolder()
     var periodPreset by remember { mutableStateOf("All time") }
     var customStart by remember { mutableStateOf(today()) }
@@ -872,7 +874,7 @@ fun BrokerApp(dao: BrokerDao, db: BrokerDb) {
                         )
                         2 -> PaymentsScreen(periodOrders, periodPayments)
                         3 -> MillScreen(periodOrders, dao, rangeStart, rangeEnd, onAddForMill = { mill -> selectedMillForEntry = mill; showAdd = true })
-                        4 -> if (showBusinessInsights) BusinessInsightsScreen(orders, allPayments) { showBusinessInsights = false } else MoreScreen(
+                        4 -> when { showBusinessInsights -> BusinessInsightsScreen(orders, allPayments) { showBusinessInsights = false }; showBusinessControl -> BusinessControlScreen(businessDao, orders, allPayments) { showBusinessControl = false }; else -> MoreScreen(
                             marathi = marathi,
                             darkMode = darkMode,
                             onLanguageChange = { enabled ->
@@ -898,8 +900,10 @@ fun BrokerApp(dao: BrokerDao, db: BrokerDb) {
                             onSaveWhatsappConfig = {
                                 settingsPrefs.edit().putString("whatsapp_backend_url", whatsappBackendUrl.trim()).putString("whatsapp_phone_number_id", whatsappPhoneNumberId.trim()).putString("whatsapp_business_id", whatsappBusinessId.trim()).apply()
                             },
-                            onOpenBusinessInsights = { showBusinessInsights = true }
+                            onOpenBusinessInsights = { showBusinessInsights = true },
+                            onOpenBusinessControl = { showBusinessControl = true }
                         )
+                        }
                     }
                 }
             }
@@ -2233,7 +2237,8 @@ fun MoreScreen(
     whatsappPhoneNumberId: String, onWhatsappPhoneNumberIdChange: (String) -> Unit,
     whatsappBusinessId: String, onWhatsappBusinessIdChange: (String) -> Unit,
     onSaveWhatsappConfig: () -> Unit,
-    onOpenBusinessInsights: () -> Unit
+    onOpenBusinessInsights: () -> Unit,
+    onOpenBusinessControl: () -> Unit
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text("Settings", style = MaterialTheme.typography.headlineSmall)
@@ -2268,6 +2273,7 @@ fun MoreScreen(
             }
         }
         OutlinedButton(onClick = onOpenBusinessInsights, modifier = Modifier.fillMaxWidth()) { Text("Open business intelligence") }
+        OutlinedButton(onClick = onOpenBusinessControl, modifier = Modifier.fillMaxWidth()) { Text("Accounts, purchases & expenses") }
         Text("Business records and names are kept exactly as entered. Only interface labels are translated.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
