@@ -102,7 +102,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.startswith("/webhook/whatsapp"):
             from urllib.parse import urlparse, parse_qs
             q = parse_qs(urlparse(self.path).query)
-            if q.get("hub.mode", [""])[0] == "subscribe" and hmac.compare_digest(q.get("hub.verify_token", [""])[0], os.environ.get("WHATSAPP_VERIFY_TOKEN", "")):
+            verify_token = os.environ.get("WHATSAPP_VERIFY_TOKEN", "")
+            if verify_token and q.get("hub.mode", [""])[0] == "subscribe" and hmac.compare_digest(q.get("hub.verify_token", [""])[0], verify_token):
                 return self.send_text(200, q.get("hub.challenge", [""])[0])
             return self.send_json(403, {"error": "webhook_verification_failed"})
         if not self.authorised():
@@ -184,6 +185,9 @@ class Handler(BaseHTTPRequestHandler):
             template = str(body.get("template_name", "")).strip()
             language = str(body.get("language_code", "en")).strip()
             parameters = body.get("parameters", [])
+            opted_in = body.get("opt_in_recorded") is True
+            if not opted_in:
+                return self.send_json(403, {"error": "customer opt-in is required"})
             if not message_id or not recipient.isdigit() or not template or not isinstance(parameters, list):
                 raise ValueError("message_id, international-format recipient, template_name and parameters are required")
             components = []
