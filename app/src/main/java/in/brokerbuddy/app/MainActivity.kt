@@ -2312,7 +2312,6 @@ fun MoreScreen(
     whatsappPhoneNumberId: String, onWhatsappPhoneNumberIdChange: (String) -> Unit,
     whatsappBusinessId: String, onWhatsappBusinessIdChange: (String) -> Unit,
     onSaveWhatsappConfig: () -> Unit,
-    onOpenBusinessInsights: () -> Unit,
     onOpenBusinessControl: () -> Unit,
     syncServerUrl: String, onSyncServerUrlChange: (String) -> Unit,
     syncToken: String, onSyncTokenChange: (String) -> Unit,
