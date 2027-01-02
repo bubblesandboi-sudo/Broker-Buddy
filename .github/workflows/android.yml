@@ -32,6 +32,9 @@ jobs:
           test -s "$RUNNER_TEMP/broker-buddy-release.p12"
           echo "KEYSTORE_PATH=$RUNNER_TEMP/broker-buddy-release.p12" >> "$GITHUB_ENV"
 
+      - name: Validate PC sync server syntax
+        run: python -m py_compile server/broker_buddy_server.py
+
       - name: Build signed release APK
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
